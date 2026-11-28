@@ -8,6 +8,8 @@ import type {
   CravingKind,
   DinnerProposal,
   DishRating,
+  Feedback,
+  FeedbackKind,
   GroceryItem,
   Item,
   ItemStatus,
@@ -1278,12 +1280,104 @@ export async function deleteMemory(
   if (error) throw error;
 }
 
+/* ---------------- Feedback (migration 0017) ---------------- */
+
+/** Sends one piece of feedback: something the user liked, a feature
+ * request, or something that isn't working. Works for any signed-in
+ * user, including spaceless accounts (the row just carries a null
+ * space). The submitter's name and space name are snapshotted onto
+ * the row: the admin reads feedback from ALL spaces, and a join
+ * back to profiles would not resolve across spaces under the
+ * space-scoped profiles policies. */
+export async function submitFeedback(
+  supabase: SupabaseClient,
+  args: {
+    kind: FeedbackKind;
+    message: string;
+    deviceInfo: string;
+    submittedBy: string | null;
+  },
+): Promise<void> {
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) throw new Error("You need to be signed in.");
+  const message = args.message.trim();
+  if (!message) throw new Error("Please write a little something first.");
+  if (message.length > 1000) {
+    throw new Error("Keep it to 1000 characters or fewer.");
+  }
+  const spaceId = await getMySpaceId(supabase);
+  // A failed space-name lookup must not block the feedback itself;
+  // the row just carries no space name.
+  let spaceName: string | null = null;
+  if (spaceId) {
+    try {
+      spaceName = await getMySpaceName(supabase);
+    } catch {
+      spaceName = null;
+    }
+  }
+  const { error } = await supabase.from("feedback").insert({
+    user_id: user.id,
+    space_id: spaceId,
+    submitted_by: args.submittedBy?.trim() || null,
+    space_name: spaceName,
+    kind: args.kind,
+    message,
+    device_info: args.deviceInfo || null,
+  });
+  if (error) throw error;
+}
+
+/** The whole feedback queue, newest first. RLS decides what comes
+ * back: an admin sees every space's rows, anyone else sees only
+ * their own. Callers must check the signed-in user's role first
+ * and never run this for a non-admin (see the admin view). */
+export async function listAllFeedback(
+  supabase: SupabaseClient,
+): Promise<Feedback[]> {
+  const { data, error } = await supabase
+    .from("feedback")
+    .select("*")
+    .order("created_at", { ascending: false });
+  if (error) throw error;
+  return (data ?? []) as Feedback[];
+}
+
+/** Flips a feedback row between open and resolved. Admins only —
+ * the RLS policy rejects anyone else. */
+export async function setFeedbackResolved(
+  supabase: SupabaseClient,
+  id: string,
+  resolved: boolean,
+): Promise<void> {
+  const { error } = await supabase
+    .from("feedback")
+    .update({ is_resolved: resolved })
+    .eq("id", id);
+  if (error) throw error;
+}
+
+/** Deletes a feedback row. Admins only — the RLS policy rejects
+ * anyone else. */
+export async function deleteFeedback(
+  supabase: SupabaseClient,
+  id: string,
+): Promise<void> {
+  const { error } = await supabase.from("feedback").delete().eq("id", id);
+  if (error) throw error;
+}
+
 /* ---------------- Backup: export / import ---------------- */
 
 /** The export format is identical to the prototype's, so backups move
  * between the prototype and this app. Note: scrapbook photos are NOT in
  * the file, only each memory's caption and date — photos have to be
- * re-added after an import. */
+ * re-added after an import. Feedback is deliberately NOT in the
+ * backup: it is the admin's cross-space queue, not per-space user
+ * data to restore — importing it into another space would mix other
+ * people's feedback into yours. */
 export function buildBackup(
   items: Item[],
   events: CalEvent[],

@@ -347,6 +347,20 @@ you want them back in the scrapbook.
   the spaces table or insert into it under the space-scoped policies.
   A first name is still typed in the setup flow — it is saved with
   the space and is what ratings, cravings, and dinner posts show.
+- **Feedback + admin dashboard (migration 0017):** any signed-in user
+  can send feedback from the "Send feedback" button at the bottom of
+  the home page — something they liked, a feature request, or
+  something that isn't working, capped at 1000 characters, with a
+  short browser/OS label attached. Each row snapshots the submitter's
+  name and space name, because the admin reads feedback from every
+  space and a join back to profiles would not resolve across spaces.
+  The `profiles` table carries a `role` column ('member' by default);
+  an admin sees an "Admin dashboard" button at the bottom of the home
+  page, opening a view with the whole queue newest first, filterable
+  by kind or unresolved, with a "Mark resolved" toggle and delete.
+  Feedback is the admin's cross-space queue, so it is deliberately
+  left out of the JSON backup. There are no push notifications for
+  new feedback in v1 — the dashboard is the queue.
 - **Season greeting:** When the calendar season changes, the app shows a
   one-time "Welcome to Winter!" style greeting and offers to carry
   unfinished wishes from last season into the new one. Which season was

@@ -6,6 +6,7 @@ import {
   buildBackup,
   carryOverItems,
   createMySpace,
+  deleteFeedback,
   deriveSpaceName,
   downloadBackup,
   getMyProfile,
@@ -14,6 +15,7 @@ import {
   importBackup,
   INVITE_CODE_STORAGE_KEY,
   joinSpaceByCode,
+  listAllFeedback,
   listCookedDishes,
   listCravings,
   listDinnerProposals,
@@ -24,7 +26,9 @@ import {
   listMemories,
   listTellYouLater,
   regenerateInviteCode,
+  setFeedbackResolved,
   setMyProfile,
+  submitFeedback,
   NAME_TAKEN_MESSAGE,
   NO_SPACE_MESSAGE,
   type ImportResult,
@@ -44,6 +48,7 @@ import type {
   Craving,
   DinnerProposal,
   DishRating,
+  Feedback,
   GroceryItem,
   Item,
   Memory,
@@ -63,6 +68,7 @@ import { CalendarSection, EventCard } from "./calendar";
 import { CravingsSection } from "./cravings";
 import { CookedSection } from "./cooked";
 import { DinnerDecisionsSection } from "./dinner";
+import { AdminDashboard, FeedbackFormCard } from "./feedback";
 import { GrocerySection } from "./grocery";
 import { IdentityPickerModal } from "./identity";
 import {
@@ -87,7 +93,7 @@ import {
   type HomeSectionId,
 } from "./shared";
 
-type View = "home" | "add" | "scrapbook";
+type View = "home" | "add" | "scrapbook" | "admin";
 
 /** The little control row shown above a section while the home page is
  * in Edit layout mode: up/down arrows to move it, and Hide to tuck it
@@ -205,10 +211,30 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
   const [shareCopied, setShareCopied] = useState(false);
   const [shareLinkShown, setShareLinkShown] = useState(false);
 
+  // Feedback: the send form is a pop-out open to everyone; the
+  // admin dashboard is a full view open only to admins (see
+  // myRole below). The list is loaded only when an admin opens the
+  // view, so a non-admin never triggers the admin query.
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const feedbackNav = useBackLayer("feedback", feedbackOpen, () =>
+    setFeedbackOpen(false),
+  );
+  const adminNav = useBackLayer("view:admin", view === "admin", () =>
+    setView("home"),
+  );
+  const [feedbackItems, setFeedbackItems] = useState<Feedback[]>([]);
+  const [feedbackLoading, setFeedbackLoading] = useState(false);
+  const [feedbackError, setFeedbackError] = useState("");
+
   // Identity: who is signed in. Read from the profiles table on session
   // load, so the dinner and cravings forms already know who's typing.
   // Null until the person has picked a name.
   const [me, setMe] = useState<Person | null>(null);
+  // The signed-in user's role (migration 0017): 'admin' sees the
+  // admin dashboard button and the whole feedback queue; everyone
+  // else is 'member'. Rows read before 0017 ran have no role, which
+  // reads as 'member' here.
+  const [myRole, setMyRole] = useState<"member" | "admin">("member");
   // The space's display name for the header (e.g. "Andrew and
   // Juliette's space"). Null until loaded, or when the account has
   // no space yet. Derived from the space's members (see
@@ -282,6 +308,7 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
       const profile = await getMyProfile(supabase);
       if (profile) {
         setMe(profile.display_name);
+        setMyRole(profile.role === "admin" ? "admin" : "member");
       } else if (!identityPromptedRef.current) {
         identityPromptedRef.current = true;
         setIdentityModal("first-run");
@@ -331,6 +358,52 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  /** Loads the whole feedback queue. Admins only — never called for
+   * anyone else, so a non-admin never triggers the admin query.
+   * The list is also filtered by RLS, so even a stray call from a
+   * non-admin would only return their own rows. */
+  const loadFeedback = useCallback(async () => {
+    if (myRole !== "admin") return;
+    setFeedbackLoading(true);
+    try {
+      setFeedbackItems(await listAllFeedback(supabase));
+      setFeedbackError("");
+    } catch {
+      setFeedbackError("Couldn't load feedback. Please try again.");
+    } finally {
+      setFeedbackLoading(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [myRole]);
+
+  // Opening the admin view loads the queue (admins only).
+  useEffect(() => {
+    if (view === "admin" && myRole === "admin") void loadFeedback();
+  }, [view, myRole, loadFeedback]);
+
+  /** Flips one feedback row between open and resolved, updating the
+   * list in place instead of reloading the whole queue. */
+  async function onToggleFeedbackResolved(id: string, resolved: boolean) {
+    try {
+      await setFeedbackResolved(supabase, id, resolved);
+      setFeedbackItems((rows) =>
+        rows.map((r) => (r.id === id ? { ...r, is_resolved: resolved } : r)),
+      );
+    } catch {
+      setFeedbackError("Couldn't update that one. Please try again.");
+    }
+  }
+
+  /** Deletes one feedback row, dropping it from the list in place. */
+  async function onDeleteFeedback(id: string) {
+    try {
+      await deleteFeedback(supabase, id);
+      setFeedbackItems((rows) => rows.filter((r) => r.id !== id));
+    } catch {
+      setFeedbackError("Couldn't delete that one. Please try again.");
+    }
+  }
 
   /** Saves a picked name to the signed-in account's profile row. */
   async function saveIdentity(person: Person) {
@@ -1657,6 +1730,37 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
                   Copy this link by hand: {shareAppUrl()}
                 </p>
               )}
+              {/* Send feedback: open to any signed-in user, including
+                  spaceless accounts — it goes straight to the admin.
+                  Lives here with Install and Share, not the header. */}
+              <button
+                type="button"
+                onClick={() => {
+                  setFeedbackOpen(true);
+                  feedbackNav.open();
+                }}
+                className="ml-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm font-medium"
+                aria-label="Send feedback about Co-op Mode"
+              >
+                💬 Send feedback
+              </button>
+              {/* Admin dashboard: only for admins. The view itself
+                  is gated a second time below, and the list only
+                  loads when the role is 'admin', so a non-admin
+                  never triggers the admin query. */}
+              {myRole === "admin" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setView("admin");
+                    adminNav.open();
+                  }}
+                  className="ml-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm font-medium"
+                  aria-label="Open the admin dashboard"
+                >
+                  🛠 Admin dashboard
+                </button>
+              )}
               {importResult && (
                 <p className="mt-2 text-sm text-[var(--dim)]">
                   Imported {importResult.items} ideas, {importResult.events}{" "}
@@ -1744,6 +1848,51 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
           </>
         )}
 
+        {!loading && !loadError && view === "admin" && myRole === "admin" && (
+          <>
+            {/* Admin dashboard: the feedback queue from every space,
+                newest first. Gated a second time here (the button
+                above is the first gate), and the list only loads
+                when the role is 'admin', so a non-admin never
+                triggers the admin query or sees this view. */}
+            <header className="pt-6">
+              <button
+                type="button"
+                onClick={() => adminNav.closeViaUi()}
+                className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm font-semibold"
+              >
+                ← Back to what&apos;s coming up
+              </button>
+              <h1 className="font-display mt-4 text-3xl font-semibold leading-tight">
+                Admin dashboard
+              </h1>
+              <p className="mt-1 max-w-md text-base text-[var(--dim)]">
+                Feedback from every space, newest first. Only you can
+                see this.
+              </p>
+            </header>
+
+            <AdminDashboard
+              items={feedbackItems}
+              loading={feedbackLoading}
+              error={feedbackError}
+              onToggleResolved={onToggleFeedbackResolved}
+              onDelete={onDeleteFeedback}
+              onRefresh={loadFeedback}
+            />
+
+            <p className="mt-10 text-center">
+              <button
+                type="button"
+                onClick={() => adminNav.closeViaUi()}
+                className="rounded-full bg-[var(--accent)] px-5 py-2.5 text-sm font-semibold text-white"
+              >
+                ← Done — back to what&apos;s coming up
+              </button>
+            </p>
+          </>
+        )}
+
         {/* Who are you? — the setup flow the first time someone
             signs in (create or join a space, saving their first name
             with it), and the name-change form when opened from the
@@ -1791,6 +1940,23 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
           <InstallGuideCard
             installEvent={installEvent}
             onClose={() => installGuideNav.closeViaUi()}
+          />
+        )}
+
+        {/* Send feedback: open to any signed-in user. The form sends
+            as their display name (or email when they haven't picked
+            one), with the device label shown under "Info that will
+            be sent". */}
+        {feedbackOpen && (
+          <FeedbackFormCard
+            submittedBy={me ?? userEmail}
+            onSubmit={(args) =>
+              submitFeedback(supabase, {
+                ...args,
+                submittedBy: me ?? userEmail,
+              })
+            }
+            onClose={() => feedbackNav.closeViaUi()}
           />
         )}
       </main>

@@ -44,7 +44,32 @@ export interface Profile {
   /** The Relationship Space this account belongs to. Null until the
    * account is assigned a space (migration 0007). */
   space_id: string | null;
+  /** 'member' for everyone; 'admin' sees the admin dashboard and
+   * the whole feedback queue (migration 0017). Rows read before
+   * 0017 ran have this missing, which the app treats as 'member'. */
+  role: "member" | "admin";
   created_at: string;
+}
+
+/** One piece of feedback (migration 0017): something a user liked,
+ * a feature request, or something that isn't working. The
+ * submitter's name and space name are snapshotted onto the row at
+ * submit time, because the admin reads feedback from ALL spaces and
+ * a join back to profiles would not resolve across spaces under the
+ * space-scoped profiles policies. */
+export type FeedbackKind = "like" | "feature" | "bug";
+
+export interface Feedback {
+  id: string;
+  created_at: string;
+  user_id: string;
+  space_id: string | null;
+  submitted_by: string | null;
+  space_name: string | null;
+  kind: FeedbackKind;
+  message: string;
+  device_info: string | null;
+  is_resolved: boolean;
 }
 
 export type ItemStatus = "idea" | "done";
