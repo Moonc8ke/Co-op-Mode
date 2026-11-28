@@ -197,6 +197,14 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
     },
   );
 
+  // Share the app: the sign-in page link for people who might like
+  // the app itself (no invite code, no space info). "Link copied"
+  // is the in-place confirmation when the native share sheet
+  // isn't available; shareLinkShown is the last resort, when even
+  // copying failed and the link is shown to copy by hand.
+  const [shareCopied, setShareCopied] = useState(false);
+  const [shareLinkShown, setShareLinkShown] = useState(false);
+
   // Identity: who is signed in. Read from the profiles table on session
   // load, so the dinner and cravings forms already know who's typing.
   // Null until the person has picked a name.
@@ -636,6 +644,70 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
         dishRatings,
       ),
     );
+  }
+
+  /** The link shared by "Share Co-op Mode": the sign-in page, so a
+   * friend creates their own account and space. No invite code, no
+   * space info — this shares the app, not a space. */
+  function shareAppUrl(): string {
+    return `${window.location.origin}/login`;
+  }
+
+  const SHARE_APP_TEXT =
+    "Co-op Mode is a shared little space for you and your person — plans, dates, dinners, cravings, and photos, all in one place.";
+
+  // Copy the app link, with the same textarea fallback as the
+  // invite card's copy for browsers that block the clipboard.
+  // Returns false only when nothing could be copied at all.
+  async function copyShareLink(): Promise<boolean> {
+    const url = shareAppUrl();
+    try {
+      await navigator.clipboard.writeText(url);
+      return true;
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = url;
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand("copy");
+      } catch {
+        document.body.removeChild(ta);
+        return false;
+      }
+      document.body.removeChild(ta);
+      return true;
+    }
+  }
+
+  // Share the app: the native share sheet when the browser has
+  // one, otherwise copy the link. Closing the share sheet
+  // (AbortError) is not an error — leave quietly, no message.
+  async function shareApp() {
+    const url = shareAppUrl();
+    if (typeof navigator.share === "function") {
+      try {
+        await navigator.share({
+          title: "Co-op Mode",
+          text: SHARE_APP_TEXT,
+          url,
+        });
+        return;
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") {
+          return;
+        }
+        // Anything else (e.g. the browser refused the share) falls
+        // through to copying the link instead.
+      }
+    }
+    if (await copyShareLink()) {
+      setShareLinkShown(false);
+      setShareCopied(true);
+      window.setTimeout(() => setShareCopied(false), 2000);
+    } else {
+      setShareLinkShown(true);
+    }
   }
 
   // Import a backup file (the prototype's export format, or one from
@@ -1566,6 +1638,24 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
                 >
                   Install the app
                 </button>
+              )}
+              {/* Share the app: the sign-in page link (no invite code)
+                  for people who might like the app itself. Next to
+                  Install so both live at the bottom of the home page,
+                  not the header. Shows for any signed-in user —
+                  sharing the app needs no space. */}
+              <button
+                type="button"
+                onClick={() => void shareApp()}
+                className="ml-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm font-medium"
+                aria-label="Share Co-op Mode with someone who might like it"
+              >
+                {shareCopied ? "Link copied!" : "↗ Share Co-op Mode"}
+              </button>
+              {shareLinkShown && (
+                <p className="mt-2 break-all text-sm text-[var(--dim)]">
+                  Copy this link by hand: {shareAppUrl()}
+                </p>
               )}
               {importResult && (
                 <p className="mt-2 text-sm text-[var(--dim)]">
