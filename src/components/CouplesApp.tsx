@@ -65,6 +65,13 @@ import { CookedSection } from "./cooked";
 import { DinnerDecisionsSection } from "./dinner";
 import { GrocerySection } from "./grocery";
 import { IdentityPickerModal } from "./identity";
+import {
+  InstallGuideCard,
+  dismissInstallGuide,
+  isAppInstalled,
+  isInstallGuideDismissed,
+  useInstallPrompt,
+} from "./install-guide";
 import { PushBanner } from "./push-banner";
 import { ScrapbookSection } from "./scrapbook";
 import { SpaceInviteCard, SpaceSetupModal } from "./space-setup";
@@ -172,6 +179,22 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
   // gesture and an edge swipe close it like the other pop-outs.
   const inviteNav = useBackLayer("invite", inviteOpen, () =>
     setInviteOpen(false),
+  );
+  // Install guide: a one-time pop-up after a new user finishes
+  // account setup, showing how to install the app from the browser.
+  // The prompt event is captured early (see useInstallPrompt), so
+  // the guide can offer the browser's own one-tap install when it
+  // is available. A back layer like the invite pop-out; closing it
+  // from anywhere marks it dismissed for this device.
+  const [installGuideOpen, setInstallGuideOpen] = useState(false);
+  const { installEvent, installed: isInstalled } = useInstallPrompt();
+  const installGuideNav = useBackLayer(
+    "install-guide",
+    installGuideOpen,
+    () => {
+      setInstallGuideOpen(false);
+      dismissInstallGuide();
+    },
   );
 
   // Identity: who is signed in. Read from the profiles table on session
@@ -383,6 +406,18 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
     }
   }
 
+  /** Shows the install guide once, right after a new user finishes
+   * account setup. Never when the app is already installed, and
+   * never twice on a device — dismissing it once is enough, and the
+   * "Install the app" button at the bottom of the home page reopens
+   * it on demand. */
+  function maybeShowInstallGuide() {
+    if (isAppInstalled()) return;
+    if (isInstallGuideDismissed()) return;
+    setInstallGuideOpen(true);
+    installGuideNav.open();
+  }
+
   /** Creates a space for a spaceless account (kind picker, family
    * asks for a last name) and saves their first name onto it. */
   async function createSpace(args: {
@@ -398,6 +433,7 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
       setIdentityModal(null);
       setIdentityError("");
       await load();
+      maybeShowInstallGuide();
     } catch (err) {
       setIdentityError(
         err instanceof Error
@@ -421,6 +457,7 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
       setIdentityModal(null);
       setIdentityError("");
       await load();
+      maybeShowInstallGuide();
     } catch (err) {
       setIdentityError(
         err instanceof Error
@@ -1512,6 +1549,24 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
               >
                 {importPending ? "Importing…" : "⬆ Import a backup"}
               </button>
+              {/* Install the app: the way back to the install guide
+                  after dismissing it once. Hidden when the app is
+                  already installed. The header already holds the
+                  name, Invite, and Sign out buttons, so this lives
+                  here instead of crowding the top row. */}
+              {!isInstalled && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInstallGuideOpen(true);
+                    installGuideNav.open();
+                  }}
+                  className="ml-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm font-medium"
+                  aria-label="How to install Co-op Mode on your home screen"
+                >
+                  Install the app
+                </button>
+              )}
               {importResult && (
                 <p className="mt-2 text-sm text-[var(--dim)]">
                   Imported {importResult.items} ideas, {importResult.events}{" "}
@@ -1635,6 +1690,17 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
             regenError={regenError}
             onRegenerate={() => void onRegenerateCode()}
             onClose={() => inviteNav.closeViaUi()}
+          />
+        )}
+
+        {/* Install guide: shows once after a new user finishes
+            account setup (see maybeShowInstallGuide), or from the
+            "Install the app" button at the bottom of the home page.
+            Closing it marks it dismissed for this device. */}
+        {installGuideOpen && (
+          <InstallGuideCard
+            installEvent={installEvent}
+            onClose={() => installGuideNav.closeViaUi()}
           />
         )}
       </main>
