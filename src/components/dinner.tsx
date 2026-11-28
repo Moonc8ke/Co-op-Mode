@@ -5,17 +5,19 @@ import { createClient } from "@/lib/supabase/client";
 import {
   counterDinnerProposal,
   deleteDinnerProposal,
+  logDinnerAsCooked,
   proposeDinner,
   respondToDinnerProposal,
 } from "@/lib/data";
 import { fmtDay, fmtWhen, relDay, todayStr } from "@/lib/seasons";
-import type { DinnerProposal, Item, Person } from "@/lib/types";
+import type { CookedDish, DinnerProposal, Item, Person } from "@/lib/types";
 import { IdentityMiniPicker } from "./identity";
 import { EmptyNote, SectionHeader, sectionPanelStyle } from "./shared";
 
 export function DinnerDecisionsSection({
   proposals,
   dinnerIdeas,
+  cookedDishes,
   compact,
   refresh,
   me,
@@ -31,6 +33,9 @@ export function DinnerDecisionsSection({
 }: {
   proposals: DinnerProposal[];
   dinnerIdeas: Item[];
+  /** Dishes already in Cooked together, so a decided dinner that
+   * was logged shows its logged state instead of the button. */
+  cookedDishes: CookedDish[];
   compact?: boolean;
   refresh: () => void;
   /** Who is signed in (null until they have picked a name). */
@@ -159,7 +164,15 @@ export function DinnerDecisionsSection({
               )}
             </p>
             {g.decided.map((p) => (
-              <DecidedBanner key={p.id} proposal={p} day={g.date} />
+              <DecidedBanner
+                key={p.id}
+                proposal={p}
+                day={g.date}
+                me={me}
+                cookedDishes={cookedDishes}
+                refresh={refresh}
+                onNeedIdentity={onNeedIdentity}
+              />
             ))}
             {g.pending.length > 0 && (
               <ul className="mt-2 space-y-3">
@@ -168,6 +181,7 @@ export function DinnerDecisionsSection({
                     key={p.id}
                     proposal={p}
                     allProposals={proposals}
+                    cookedDishes={cookedDishes}
                     refresh={refresh}
                     me={me}
                     onNeedIdentity={onNeedIdentity}
@@ -271,6 +285,7 @@ export function DinnerDecisionsSection({
                 key={p.id}
                 proposal={p}
                 allProposals={proposals}
+                cookedDishes={cookedDishes}
                 refresh={refresh}
                 me={me}
                 onNeedIdentity={onNeedIdentity}
@@ -292,6 +307,7 @@ export function DinnerDecisionsSection({
                 key={p.id}
                 proposal={p}
                 allProposals={proposals}
+                cookedDishes={cookedDishes}
                 refresh={refresh}
                 me={me}
                 onNeedIdentity={onNeedIdentity}
@@ -307,13 +323,115 @@ export function DinnerDecisionsSection({
   );
 }
 
+/** True when this dinner already has a cooked-dish row in the
+ * space: same title (case-insensitive) and, when the dinner has a
+ * night, the same date. An undated dinner matches on title alone,
+ * since its logged date is just the day it was tapped. */
+function isDinnerLogged(
+  dishes: CookedDish[],
+  proposal: DinnerProposal,
+): boolean {
+  const title = proposal.title.trim().toLowerCase();
+  return dishes.some(
+    (d) =>
+      d.title.trim().toLowerCase() === title &&
+      (proposal.dinner_date == null ||
+        d.cooked_date === proposal.dinner_date),
+  );
+}
+
+/** One-tap "we made this" for an accepted dinner: logs it in
+ * Cooked together (title and night prefilled, no retyping) so it
+ * can be rated there with stars. After logging it shows a logged
+ * state instead of the button; tapping again does nothing, and the
+ * data layer reuses an existing matching dish rather than
+ * creating a duplicate. */
+function CookedItButton({
+  proposal,
+  me,
+  cookedDishes,
+  refresh,
+  onNeedIdentity,
+}: {
+  proposal: DinnerProposal;
+  me: Person | null;
+  cookedDishes: CookedDish[];
+  refresh: () => void;
+  /** Open the first-run picker (when an action needs an identity). */
+  onNeedIdentity: () => void;
+}) {
+  const supabase = createClient();
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState("");
+
+  // The local flag flips the button the moment the tap lands, even
+  // before the refresh brings the new dish back down.
+  const logged = saved || isDinnerLogged(cookedDishes, proposal);
+
+  async function onCooked() {
+    if (busy || logged) return;
+    if (!me) {
+      onNeedIdentity();
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await logDinnerAsCooked(supabase, {
+        title: proposal.title,
+        dinner_date: proposal.dinner_date,
+        cooked_by: me,
+      });
+      setSaved(true);
+      refresh();
+    } catch {
+      setError("That didn't save. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (logged) {
+    return (
+      <span className="inline-block rounded-full bg-[var(--sage-soft)] px-4 py-2 text-sm font-semibold text-[var(--sage)]">
+        ✓ In Cooked together
+      </span>
+    );
+  }
+
+  return (
+    <span className="inline-flex flex-col items-start gap-1">
+      <button
+        type="button"
+        aria-label={`Log ${proposal.title} as a cooked dish to rate it`}
+        onClick={() => void onCooked()}
+        disabled={busy}
+        className="rounded-full bg-[var(--gold)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
+      >
+        {busy ? "Saving…" : "🍳 Cooked it"}
+      </button>
+      {error && <span className="text-sm text-[var(--rose)]">{error}</span>}
+    </span>
+  );
+}
+
 /** The green "It's decided" banner for one night's accepted dinner. */
 function DecidedBanner({
   proposal,
   day,
+  me,
+  cookedDishes,
+  refresh,
+  onNeedIdentity,
 }: {
   proposal: DinnerProposal;
   day: string | null;
+  me: Person | null;
+  cookedDishes: CookedDish[];
+  refresh: () => void;
+  /** Open the first-run picker (when an action needs an identity). */
+  onNeedIdentity: () => void;
 }) {
   return (
     <div className="pop-in mt-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5">
@@ -336,6 +454,15 @@ function DecidedBanner({
           ? ` · ${fmtWhen(proposal.responded_at)}`
           : ""}
       </p>
+      <div className="mt-3">
+        <CookedItButton
+          proposal={proposal}
+          me={me}
+          cookedDishes={cookedDishes}
+          refresh={refresh}
+          onNeedIdentity={onNeedIdentity}
+        />
+      </div>
     </div>
   );
 }
@@ -343,6 +470,7 @@ function DecidedBanner({
 function DinnerProposalCard({
   proposal,
   allProposals,
+  cookedDishes,
   refresh,
   me,
   onNeedIdentity,
@@ -350,6 +478,7 @@ function DinnerProposalCard({
 }: {
   proposal: DinnerProposal;
   allProposals: DinnerProposal[];
+  cookedDishes: CookedDish[];
   refresh: () => void;
   /** Who is signed in (null until they have picked a name). */
   me: Person | null;
@@ -617,7 +746,16 @@ function DinnerProposalCard({
       )}
 
       {!isPending && (
-        <div className="mt-2 flex justify-end">
+        <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
+          {isAccepted && (
+            <CookedItButton
+              proposal={proposal}
+              me={me}
+              cookedDishes={cookedDishes}
+              refresh={refresh}
+              onNeedIdentity={onNeedIdentity}
+            />
+          )}
           {confirmingDelete ? (
             <span className="flex gap-1">
               <button

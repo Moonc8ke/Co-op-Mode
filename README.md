@@ -41,8 +41,9 @@ everyone in the space plans and remembers together:
   collapsible history; unchecking puts one back on the list.
 - **Cooked together** — the dishes you've made together, each with a
   cooked date and a star rating (1–5) from everyone who tried it.
-  Tap "Cooked it" on a recipe idea to log it, or log a dish straight
-  from the section; tap a star to set or change your own rating.
+  Tap "Cooked it" on a recipe idea or on an accepted dinner to log
+  it, or log a dish straight from the section; tap a star to set or
+  change your own rating.
 - **Countdowns** — an event can opt in to a countdown ("Today!",
   "Tomorrow", "in N days") shown in Coming up and in its detail
   pop-out. Off by default; tick "Count down to this" in the event

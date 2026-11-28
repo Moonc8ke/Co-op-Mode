@@ -1113,6 +1113,47 @@ export async function addCookedDish(
   return data.id as number;
 }
 
+/** Logs an accepted dinner as a cooked dish, so it can be rated in
+ * Cooked together without retyping it. The date is the dinner's
+ * night when it has one, otherwise today; there is no recipe-idea
+ * link (item_id stays null). If a dish with the same title — and
+ * the same date, when the dinner has a night — is already in the
+ * space, that row is reused instead of creating a duplicate. */
+export async function logDinnerAsCooked(
+  supabase: SupabaseClient,
+  args: {
+    title: string;
+    dinner_date?: string | null;
+    cooked_by?: Person | null;
+  },
+): Promise<number> {
+  const spaceId = await getMySpaceId(supabase);
+  // Unreachable in the app (decided dinners only exist inside a
+  // space), but guard anyway: `.eq("space_id", null)` sends
+  // `space_id=eq.null`, which PostgREST rejects.
+  if (!spaceId) throw new Error("This account isn't part of a space yet.");
+  const cookedDate =
+    args.dinner_date ?? new Date().toISOString().slice(0, 10);
+  const title = args.title.trim();
+  let query = supabase
+    .from("cooked_dishes")
+    .select("id")
+    .eq("space_id", spaceId)
+    .ilike("title", title)
+    .order("id", { ascending: false })
+    .limit(1);
+  if (args.dinner_date) query = query.eq("cooked_date", cookedDate);
+  const { data: existing, error: lookupError } = await query;
+  if (lookupError) throw lookupError;
+  if (existing && existing.length > 0) return existing[0].id as number;
+  return addCookedDish(supabase, {
+    title,
+    cooked_date: cookedDate,
+    item_id: null,
+    cooked_by: args.cooked_by ?? null,
+  });
+}
+
 /** Sets (or changes) the signed-in person's star rating on a dish.
  * Each person has one rating per dish (migration 0012's unique
  * index), so rating again overwrites. The lookup is
