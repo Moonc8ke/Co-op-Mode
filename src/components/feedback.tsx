@@ -258,6 +258,7 @@ export function AdminDashboard({
   items,
   loading,
   error,
+  totalUsers,
   onToggleResolved,
   onDelete,
   onRefresh,
@@ -265,6 +266,9 @@ export function AdminDashboard({
   items: Feedback[];
   loading: boolean;
   error: string;
+  /** Total registered accounts, or null when unknown (migration
+   * 0019 not run yet) — rendered as "—". */
+  totalUsers: number | null;
   onToggleResolved: (id: string, resolved: boolean) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
   onRefresh: () => void;
@@ -312,8 +316,21 @@ export function AdminDashboard({
 
   return (
     <section className="mt-4">
+      <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm">
+        <p className="text-sm font-semibold text-[var(--dim)]">
+          👥 Total users
+        </p>
+        <p className="font-display mt-1 text-3xl font-semibold leading-tight">
+          {totalUsers ?? "—"}
+        </p>
+        <p className="mt-1 text-xs text-[var(--dim)]">
+          Every registered account, including accounts that never
+          finished setup.
+        </p>
+      </div>
+
       <div
-        className="flex flex-wrap gap-2"
+        className="mt-4 flex flex-wrap gap-2"
         role="group"
         aria-label="Filter feedback"
       >

@@ -365,7 +365,11 @@ you want them back in the scrapbook.
   by kind or unresolved, with a "Mark resolved" toggle and delete.
   Feedback is the admin's cross-space queue, so it is deliberately
   left out of the JSON backup. There are no push notifications for
-  new feedback in v1 — the dashboard is the queue.
+  new feedback in v1 — the dashboard is the queue. The dashboard
+  also shows a total user count (migration 0019, a SECURITY DEFINER
+  function counting auth.users, since a client-side profiles count
+  would only ever see the admin's own space); it shows "—" until
+  that migration has run.
 - **Season greeting:** When the calendar season changes, the app shows a
   one-time "Welcome to Winter!" style greeting and offers to carry
   unfinished wishes from last season into the new one. Which season was

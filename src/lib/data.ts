@@ -1432,6 +1432,23 @@ export async function deleteFeedback(
   if (error) throw error;
 }
 
+/** Total registered accounts, for the admin dashboard stat. Counts
+ * every row in auth.users via the SECURITY DEFINER function from
+ * migration 0019 (a client-side profiles count would only ever see
+ * the admin's own space under the space-scoped policies). Returns
+ * null on any failure — the function raises for non-admins, and
+ * the rpc itself errors if migration 0019 has not run yet — so a
+ * missing migration never breaks the dashboard; the stat just
+ * shows "—". Callers must check the signed-in user's role first
+ * and never run this for a non-admin (see the admin view). */
+export async function getTotalUserCount(
+  supabase: SupabaseClient,
+): Promise<number | null> {
+  const { data, error } = await supabase.rpc("admin_user_count");
+  if (error) return null;
+  return typeof data === "number" ? data : null;
+}
+
 /* ---------------- Backup: export / import ---------------- */
 
 /** The export format is identical to the prototype's, so backups move

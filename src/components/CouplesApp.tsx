@@ -12,6 +12,7 @@ import {
   getMyProfile,
   getMySpaceId,
   getMySpaceInfo,
+  getTotalUserCount,
   importBackup,
   INVITE_CODE_STORAGE_KEY,
   joinSpaceByCode,
@@ -225,6 +226,9 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
   const [feedbackItems, setFeedbackItems] = useState<Feedback[]>([]);
   const [feedbackLoading, setFeedbackLoading] = useState(false);
   const [feedbackError, setFeedbackError] = useState("");
+  /** Total registered accounts for the dashboard stat; null while
+   * unknown (migration 0019 not run yet renders as "—"). */
+  const [totalUserCount, setTotalUserCount] = useState<number | null>(null);
 
   // Identity: who is signed in. Read from the profiles table on session
   // load, so the dinner and cravings forms already know who's typing.
@@ -362,7 +366,9 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
   /** Loads the whole feedback queue. Admins only — never called for
    * anyone else, so a non-admin never triggers the admin query.
    * The list is also filtered by RLS, so even a stray call from a
-   * non-admin would only return their own rows. */
+   * non-admin would only return their own rows. The user count is
+   * fetched alongside it; a failed count lookup (migration 0019
+   * not run yet) leaves the stat as "—" and never blocks the list. */
   const loadFeedback = useCallback(async () => {
     if (myRole !== "admin") return;
     setFeedbackLoading(true);
@@ -373,6 +379,11 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
       setFeedbackError("Couldn't load feedback. Please try again.");
     } finally {
       setFeedbackLoading(false);
+    }
+    try {
+      setTotalUserCount(await getTotalUserCount(supabase));
+    } catch {
+      setTotalUserCount(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [myRole]);
@@ -1880,6 +1891,7 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
               items={feedbackItems}
               loading={feedbackLoading}
               error={feedbackError}
+              totalUsers={totalUserCount}
               onToggleResolved={onToggleFeedbackResolved}
               onDelete={onDeleteFeedback}
               onRefresh={loadFeedback}
