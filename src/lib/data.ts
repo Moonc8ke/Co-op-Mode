@@ -848,6 +848,28 @@ export async function deleteDinnerProposal(
   if (error) throw error;
 }
 
+/** Edits a dinner suggestion's text, night, and notes — including
+ * one that was already accepted. The status is untouched, so an
+ * accepted dinner stays accepted and needs no re-acceptance; it is
+ * the same dinner, moved or reworded. The change stays silent: the
+ * send-push function only notifies when a proposal's status leaves
+ * "pending" for accepted/declined, which this never does. */
+export async function updateDinnerProposal(
+  supabase: SupabaseClient,
+  id: number,
+  args: { title: string; dinner_date?: string | null; notes?: string },
+): Promise<void> {
+  const { error } = await supabase
+    .from("dinner_proposals")
+    .update({
+      title: args.title.trim(),
+      dinner_date: args.dinner_date ?? null,
+      notes: (args.notes ?? "").trim(),
+    })
+    .eq("id", id);
+  if (error) throw error;
+}
+
 /* ---------------- Cravings ---------------- */
 
 export async function addCraving(

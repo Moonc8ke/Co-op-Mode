@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { createClient } from "@/lib/supabase/client";
 import {
   addCookedDish,
@@ -23,6 +23,54 @@ function Stars({ value, size }: { value: number; size?: string }) {
       {"★".repeat(filled)}
       {"☆".repeat(5 - filled)}
     </span>
+  );
+}
+
+/** The 1–5 tap-to-rate star row, shared by the Cooked together list
+ * and the rate-right-after-logging pop-out in the dinner section.
+ * Purely presentational: the caller owns saving the rating. Any
+ * extra content (e.g. "You gave it 4/5") goes in as children and
+ * sits next to the stars, like in the dish card below. */
+export function StarPicker({
+  value,
+  onRate,
+  disabled,
+  dishTitle,
+  children,
+}: {
+  /** The signed-in person's current rating, or null when unrated. */
+  value: number | null;
+  onRate: (stars: number) => void;
+  disabled?: boolean;
+  dishTitle: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div
+      className="mt-1.5 flex items-center gap-1"
+      role="radiogroup"
+      aria-label={`Rate ${dishTitle}`}
+    >
+      {[1, 2, 3, 4, 5].map((n) => (
+        <button
+          key={n}
+          type="button"
+          role="radio"
+          aria-checked={value === n}
+          aria-label={`${n} star${n === 1 ? "" : "s"}`}
+          onClick={() => onRate(n)}
+          disabled={disabled}
+          className={`text-2xl leading-none disabled:opacity-40 ${
+            value && n <= value
+              ? "text-[var(--gold)]"
+              : "text-[var(--border)]"
+          }`}
+        >
+          ★
+        </button>
+      ))}
+      {children}
+    </div>
   );
 }
 
@@ -280,31 +328,18 @@ function DishCard({
             ? `Your rating: ${myRating.stars} of 5 — tap to change it`
             : "How was it? Tap a star to rate it"}
         </p>
-        <div className="mt-1.5 flex items-center gap-1" role="radiogroup" aria-label={`Rate ${dish.title}`}>
-          {[1, 2, 3, 4, 5].map((n) => (
-            <button
-              key={n}
-              type="button"
-              role="radio"
-              aria-checked={myRating?.stars === n}
-              aria-label={`${n} star${n === 1 ? "" : "s"}`}
-              onClick={() => void onRate(n)}
-              disabled={busy}
-              className={`text-2xl leading-none disabled:opacity-40 ${
-                myRating && n <= myRating.stars
-                  ? "text-[var(--gold)]"
-                  : "text-[var(--border)]"
-              }`}
-            >
-              ★
-            </button>
-          ))}
+        <StarPicker
+          value={myRating?.stars ?? null}
+          onRate={(n) => void onRate(n)}
+          disabled={busy}
+          dishTitle={dish.title}
+        >
           {myRating && (
             <span className="ml-2 text-sm text-[var(--dim)]">
               You gave it {myRating.stars}/5
             </span>
           )}
-        </div>
+        </StarPicker>
         {error && <p className="mt-1.5 text-sm text-[var(--rose)]">{error}</p>}
       </div>
 

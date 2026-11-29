@@ -26,6 +26,8 @@ everyone in the space plans and remembers together:
   it, or counter with something else for the same night. Counters show
   "Instead of: …", an accepted dinner gets an "It's decided" banner for
   that day, past dinners and earlier rounds stay in collapsible history.
+  Any dinner can be edited (dish, night, notes) with "✎ Edit", accepted
+  or not — editing keeps it accepted and sends no notification.
 - **Cravings** — anyone posts "I'm craving X" or "I'm looking
   for Y" (food, an item, anything), with an optional note. Someone else
   can mark it "Got it", recording who fulfilled it and where they found
@@ -43,7 +45,9 @@ everyone in the space plans and remembers together:
   cooked date and a star rating (1–5) from everyone who tried it.
   Tap "Cooked it" on a recipe idea or on an accepted dinner to log
   it, or log a dish straight from the section; tap a star to set or
-  change your own rating.
+  change your own rating. Logging a dinner opens a pop-out to rate
+  it right there; tapping a dinner already in Cooked together opens
+  the same pop-out.
 - **Countdowns** — an event can opt in to a countdown ("Today!",
   "Tomorrow", "in N days") shown in Coming up and in its detail
   pop-out. Off by default; tick "Count down to this" in the event

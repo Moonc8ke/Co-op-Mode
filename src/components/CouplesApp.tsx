@@ -865,6 +865,7 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
               (i) => i.category === "dinner" && i.status === "idea",
             )}
             cookedDishes={cookedDishes}
+            dishRatings={dishRatings}
             compact
             refresh={load}
             me={me}
@@ -1240,6 +1241,7 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
                 (i) => i.category === "dinner" && i.status === "idea",
               )}
               cookedDishes={cookedDishes}
+              dishRatings={dishRatings}
               refresh={load}
               me={me}
               onPickIdentity={(person) => void saveIdentity(person)}
