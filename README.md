@@ -221,7 +221,10 @@ When one of you posts a craving, suggests a dinner, or leaves a
 "Tell you later" note, the other gets a gentle ping on their phone.
 It works the other way too: when one of you marks a craving
 "Got it", answers a dinner suggestion, or marks a note done, the
-person who posted it gets a ping.
+person who posted it gets a ping. Feedback is different: when anyone
+submits feedback, every admin gets a ping (except the person who
+submitted it), since the admin dashboard shows feedback from all
+spaces.
 Each phone opts in once from a banner on the home page; saying no
 hides it and never nags. The banner only shows when push can work on
 that phone and no choice has been made yet.
@@ -232,7 +235,9 @@ push subscription in the `push_subscriptions` table, and a Supabase
 Edge Function (`supabase/functions/send-push`) sends the ping when a
 new row appears, or when a row is answered or finished. Scope is v1: only cravings, dinner proposals, and
 tell-you-later notes send notifications — bucket-list items, calendar
-events, and scrapbook memories do not.
+events, and scrapbook memories do not. Feedback also sends a
+notification, but only to the admins, when it is submitted; an admin
+marking feedback resolved sends nothing.
 
 The app code deploys itself through Vercel as usual. The rest needs
 your Supabase login, in order:
@@ -270,6 +275,12 @@ your Supabase login, in order:
    - URL: `https://<your-project-ref>.supabase.co/functions/v1/send-push`
    - HTTP Headers: `Authorization: Bearer <your anon key>` (Project
      Settings → API) and `Content-Type: application/json`
+
+   Plus one more webhook for `feedback`, same URL and headers:
+   - Name: `send-push-feedback`
+   - Table: `feedback`; Events: **INSERT only** — an admin marking
+     feedback resolved (or reopening it) sends no notification, so
+     the webhook does not need UPDATE.
 
    The function only pings on a real change — a new post, a "Got it",
    an accept or decline, or a note marked done — so edits and re-saves
@@ -364,8 +375,10 @@ you want them back in the scrapbook.
   page, opening a view with the whole queue newest first, filterable
   by kind or unresolved, with a "Mark resolved" toggle and delete.
   Feedback is the admin's cross-space queue, so it is deliberately
-  left out of the JSON backup. There are no push notifications for
-  new feedback in v1 — the dashboard is the queue. The dashboard
+  left out of the JSON backup. A new feedback submission sends a push
+  notification to every admin except the submitter (see "Push
+  notifications" below); marking it resolved sends nothing, so the
+  dashboard is still the queue for following up. The dashboard
   also shows a total user count (migration 0019, a SECURITY DEFINER
   function counting auth.users, since a client-side profiles count
   would only ever see the admin's own space); it shows "—" until
@@ -470,7 +483,9 @@ supabase/
   functions/
     send-push/index.ts    Edge Function: notifies the other partner when
                           a craving, dinner proposal, or tell-you-later
-                          note is posted (webhooks on INSERT)
+                          note is posted (webhooks on INSERT), and
+                          notifies the admins when feedback is
+                          submitted (webhook on INSERT only)
 ```
 
 ## Troubleshooting
@@ -516,7 +531,7 @@ supabase/
 - **Notifications aren't arriving**: check the pieces in order — the
   `push_subscriptions` table exists (migration 0006), the Edge
   Function is deployed (`supabase functions list` should show
-  `send-push`), the three webhooks exist (Database → Webhooks) and
+  `send-push`), the four webhooks exist (Database → Webhooks) and
   are enabled, and the phone tapped "Enable notifications" (the
   banner hides once it's on). The Edge Function's logs (Supabase
   dashboard → Edge Functions → send-push → Logs) show each send, and

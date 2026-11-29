@@ -2,9 +2,11 @@
 //
 // Sends a Web Push notification when someone in a space posts something
 // new, and when someone answers or finishes something another member
-// posted. It is triggered by a Supabase Database Webhook on INSERT or
-// UPDATE into cravings, dinner_proposals, or tell_you_later (see the
-// README "Push notifications" section for the webhook setup).
+// posted. It also pings the admins when someone submits feedback.
+// It is triggered by a Supabase Database Webhook on INSERT or UPDATE
+// into cravings, dinner_proposals, or tell_you_later — and on INSERT
+// into feedback (see the README "Push notifications" section for the
+// webhook setup).
 //
 // New posts (INSERT) notify EVERY OTHER member of the poster's space.
 // Replies and finishes (UPDATE) notify the ORIGINAL POSTER instead:
@@ -15,6 +17,9 @@
 //     suggestion, and a second ping for the "countered" update would
 //     be a duplicate.
 //   tell_you_later   — marked done (is_done goes from false to true)
+//   feedback         — a new submission (INSERT only) notifies every
+//     admin except the submitter. An admin marking feedback resolved
+//     or reopening it (UPDATE) sends nothing.
 //
 // Only the real transition notifies. The function compares the old
 // row (old_record) with the new row, so text edits, re-saves, and
@@ -31,7 +36,10 @@
 //      accounts). For a new post the recipients are all members
 //      except the poster; for a reply the recipient is the original
 //      poster. The actor never gets a notification about their own
-//      action.
+//      action. Feedback is the exception: it is global, not
+//      space-scoped, so the recipients are every admin (role =
+//      'admin' on profiles) except the submitter, matched by user
+//      id — display names repeat across spaces, ids don't.
 //   3. It reads those people's rows from push_subscriptions and sends
 //      a push to each device with the web-push library, using the
 //      VAPID keys from Supabase secrets.
@@ -44,9 +52,9 @@
 //     public key must match the one hardcoded in src/lib/push.ts
 //   VAPID_SUBJECT — e.g. mailto:rabe.andrew@yahoo.com
 //
-// Scope (v1): only cravings, dinner_proposals, and tell_you_later.
-// Nothing is sent for bucket-list items, calendar events, or
-// scrapbook memories.
+// Scope (v1): cravings, dinner_proposals, and tell_you_later —
+// plus feedback, INSERT only, to the admins. Nothing is sent for
+// bucket-list items, calendar events, or scrapbook memories.
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 // @deno-types="npm:@types/web-push"
@@ -190,6 +198,48 @@ function messageForUpdate(
   return { body, recipientName: poster };
 }
 
+/**
+ * Notification text for a new feedback submission, or null when the
+ * row has no message to preview. Recipients are the admins, so the
+ * body names who wrote it and which space it came from, plus the
+ * kind and a short preview of the message itself. Feedback is
+ * written for the admin, so a short preview is fine — nothing else
+ * sensitive is included. submitted_by and space_name are snapshots
+ * taken at submit time; if either is missing, it is simply left out.
+ */
+function messageForFeedback(
+  record: Record<string, unknown>,
+): string | null {
+  const kind = record.kind as string | undefined;
+  const kindLabel =
+    kind === "like"
+      ? "liked something"
+      : kind === "feature"
+        ? "feature request"
+        : kind === "bug"
+          ? "reported a bug"
+          : "left feedback";
+  const message = String(record.message ?? "").trim();
+  if (!message) return null;
+  const preview =
+    message.length > 100 ? `${message.slice(0, 100)}…` : message;
+  const who = isName(record.submitted_by)
+    ? String(record.submitted_by).trim()
+    : null;
+  const space = isName(record.space_name)
+    ? String(record.space_name).trim()
+    : null;
+  const from =
+    who && space
+      ? `New feedback from ${who} (${space})`
+      : who
+        ? `New feedback from ${who}`
+        : space
+          ? `New feedback from ${space}`
+          : "New feedback";
+  return `${from}: ${kindLabel} — ${preview}`;
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") {
     return new Response("Method not allowed", { status: 405 });
@@ -205,9 +255,10 @@ Deno.serve(async (req: Request) => {
   if (payload.type !== "INSERT" && payload.type !== "UPDATE") {
     return Response.json({ ok: true, skipped: "not an insert or update" });
   }
-  if (!NOTIFY_TABLES.includes(payload.table)) {
+  if (!NOTIFY_TABLES.includes(payload.table) && payload.table !== "feedback") {
     return Response.json({ ok: true, skipped: "table out of scope" });
   }
+  const isFeedback = payload.table === "feedback";
 
   const record = payload.record ?? {};
   let body: string | null = null;
@@ -219,21 +270,37 @@ Deno.serve(async (req: Request) => {
   let recipientNames: string[] | null = null;
 
   if (payload.type === "INSERT") {
-    // New post: notify EVERY OTHER member of the poster's space.
-    body = messageFor(payload.table, record);
-    if (!body) {
-      return Response.json({ ok: true, skipped: "no message for this row" });
+    if (isFeedback) {
+      // New feedback: notify every admin except the submitter.
+      body = messageForFeedback(record);
+      if (!body) {
+        return Response.json({ ok: true, skipped: "no message for this row" });
+      }
+    } else {
+      // New post: notify EVERY OTHER member of the poster's space.
+      body = messageFor(payload.table, record);
+      if (!body) {
+        return Response.json({ ok: true, skipped: "no message for this row" });
+      }
+      const poster = (
+        payload.table === "dinner_proposals"
+          ? record.suggested_by
+          : record.wanted_by
+      ) as string | undefined;
+      if (!isName(poster)) {
+        return Response.json({ ok: true, skipped: "no message for this row" });
+      }
+      excludeName = poster;
     }
-    const poster = (
-      payload.table === "dinner_proposals"
-        ? record.suggested_by
-        : record.wanted_by
-    ) as string | undefined;
-    if (!isName(poster)) {
-      return Response.json({ ok: true, skipped: "no message for this row" });
-    }
-    excludeName = poster;
   } else {
+    if (isFeedback) {
+      // An admin marking feedback resolved (or reopening it) does
+      // it themselves in the dashboard — nothing to notify.
+      return Response.json({
+        ok: true,
+        skipped: "feedback updates do not notify",
+      });
+    }
     // Reply or finish: notify the ORIGINAL POSTER.
     const update = messageForUpdate(payload.table, record, payload.old_record);
     if (!update) {
@@ -256,44 +323,74 @@ Deno.serve(async (req: Request) => {
   }
   const supabase = createClient(supabaseUrl, serviceKey);
 
-  // The row's space_id scopes the lookup: only members of that space
-  // are notified, never another space. (Rows written before migration
-  // 0007 have no space_id; those fall back to every profile, which
-  // was the pre-spaces behavior.)
-  const spaceId =
-    typeof record.space_id === "string" && record.space_id
-      ? record.space_id
-      : null;
-  let profilesQuery = supabase.from("profiles").select("id, display_name");
-  if (spaceId) profilesQuery = profilesQuery.eq("space_id", spaceId);
-  const { data: profiles, error: profilesError } = await profilesQuery;
-  if (profilesError || !profiles) {
-    return Response.json(
-      { ok: false, error: "profiles lookup failed" },
-      { status: 500 },
-    );
-  }
+  let recipientIds: string[];
+  if (isFeedback) {
+    // Feedback is global, not space-scoped: the admin dashboard
+    // shows feedback from every space, so every admin is notified.
+    // The submitter is excluded by user id — the webhook record's
+    // user_id is the submitter's auth id, which equals their
+    // profiles.id. (If user_id is somehow missing, nobody is
+    // excluded; that should not happen for a signed-in submit.)
+    const submitterId =
+      typeof record.user_id === "string" && record.user_id
+        ? record.user_id
+        : null;
+    const { data: admins, error: adminsError } = await supabase
+      .from("profiles")
+      .select("id")
+      .eq("role", "admin");
+    if (adminsError || !admins) {
+      return Response.json(
+        { ok: false, error: "admin profiles lookup failed" },
+        { status: 500 },
+      );
+    }
+    recipientIds = (admins as Array<{ id: string }>)
+      .filter((p) => p.id !== submitterId)
+      .map((p) => p.id);
+    if (recipientIds.length === 0) {
+      return Response.json({ ok: true, skipped: "no admin recipients" });
+    }
+  } else {
+    // The row's space_id scopes the lookup: only members of that space
+    // are notified, never another space. (Rows written before migration
+    // 0007 have no space_id; those fall back to every profile, which
+    // was the pre-spaces behavior.)
+    const spaceId =
+      typeof record.space_id === "string" && record.space_id
+        ? record.space_id
+        : null;
+    let profilesQuery = supabase.from("profiles").select("id, display_name");
+    if (spaceId) profilesQuery = profilesQuery.eq("space_id", spaceId);
+    const { data: profiles, error: profilesError } = await profilesQuery;
+    if (profilesError || !profiles) {
+      return Response.json(
+        { ok: false, error: "profiles lookup failed" },
+        { status: 500 },
+      );
+    }
 
-  // Map display names to user ids. For a new post, everyone in the
-  // space except the poster; for a reply, the original poster only.
-  // A member who hasn't picked a name yet has no profile row and
-  // simply isn't notified. Matching is by name, and names are unique
-  // within a space since migration 0010, so each name maps to exactly
-  // one member and the ping is unambiguous.
-  const isInsert = payload.type === "INSERT";
-  const recipientIds = (
-    profiles as Array<{ id: string; display_name: string }>
-  )
-    .filter((p) => {
-      if (isInsert) return p.display_name !== excludeName;
-      return recipientNames!.includes(p.display_name);
-    })
-    .map((p) => p.id);
-  if (recipientIds.length === 0) {
-    return Response.json({
-      ok: true,
-      skipped: "no recipients with profiles in this space",
-    });
+    // Map display names to user ids. For a new post, everyone in the
+    // space except the poster; for a reply, the original poster only.
+    // A member who hasn't picked a name yet has no profile row and
+    // simply isn't notified. Matching is by name, and names are unique
+    // within a space since migration 0010, so each name maps to exactly
+    // one member and the ping is unambiguous.
+    const isInsert = payload.type === "INSERT";
+    recipientIds = (
+      profiles as Array<{ id: string; display_name: string }>
+    )
+      .filter((p) => {
+        if (isInsert) return p.display_name !== excludeName;
+        return recipientNames!.includes(p.display_name);
+      })
+      .map((p) => p.id);
+    if (recipientIds.length === 0) {
+      return Response.json({
+        ok: true,
+        skipped: "no recipients with profiles in this space",
+      });
+    }
   }
 
   const { data: subs, error: subsError } = await supabase
