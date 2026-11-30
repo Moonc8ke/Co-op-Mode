@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { createClient } from "@/lib/supabase/client";
 import {
   addCookedDish,
@@ -45,6 +45,17 @@ export function StarPicker({
   dishTitle: string;
   children?: ReactNode;
 }) {
+  // The star just tapped pops with a sparkle. The burst key remounts
+  // the tapped star's glyph, so tapping the same star twice replays it.
+  const [burst, setBurst] = useState<{ n: number; key: number } | null>(
+    null,
+  );
+
+  function handleRate(n: number) {
+    setBurst({ n, key: Date.now() });
+    onRate(n);
+  }
+
   return (
     <div
       className="mt-1.5 flex items-center gap-1"
@@ -58,15 +69,53 @@ export function StarPicker({
           role="radio"
           aria-checked={value === n}
           aria-label={`${n} star${n === 1 ? "" : "s"}`}
-          onClick={() => onRate(n)}
+          onClick={() => handleRate(n)}
           disabled={disabled}
-          className={`text-2xl leading-none disabled:opacity-40 ${
+          className={`relative text-2xl leading-none disabled:opacity-40 ${
             value && n <= value
               ? "text-[var(--gold)]"
               : "text-[var(--border)]"
           }`}
         >
-          ★
+          <span
+            key={burst?.n === n ? burst.key : "idle"}
+            className={burst?.n === n ? "star-burst" : undefined}
+          >
+            ★
+          </span>
+          {burst?.n === n && (
+            <>
+              <span
+                aria-hidden
+                className="sparkle"
+                style={
+                  {
+                    top: -2,
+                    right: -2,
+                    "--dx": "7px",
+                    "--dy": "-9px",
+                  } as CSSProperties
+                }
+              >
+                ✦
+              </span>
+              <span
+                aria-hidden
+                className="sparkle"
+                style={
+                  {
+                    bottom: 0,
+                    left: -3,
+                    "--dx": "-8px",
+                    "--dy": "7px",
+                    animationDelay: "0.06s",
+                  } as CSSProperties
+                }
+              >
+                ✦
+              </span>
+            </>
+          )}
         </button>
       ))}
       {children}
@@ -281,7 +330,7 @@ function DishCard({
 
   return (
     <li
-      className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3.5 shadow-sm"
+      className="card-lift rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3.5 shadow-sm"
       style={{ borderLeft: "5px solid var(--gold)" }}
     >
       <div className="flex flex-wrap items-start justify-between gap-2">

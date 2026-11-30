@@ -86,14 +86,102 @@
 }
 
 @keyframes pop-in {
-  0% { transform: scale(0.92); opacity: 0; }
-  60% { transform: scale(1.03); opacity: 1; }
-  100% { transform: scale(1); opacity: 1; }
+  0% { transform: scale(0.92) translateY(10px); opacity: 0; }
+  60% { transform: scale(1.03) translateY(0); opacity: 1; }
+  100% { transform: scale(1) translateY(0); opacity: 1; }
 }
 .pop-in {
-  animation: pop-in 0.35s ease-out;
+  animation: pop-in 0.35s cubic-bezier(0.22, 1.4, 0.36, 1);
+}
+
+/* Card lift: cards throughout the app lift slightly on tap/press —
+ * a small rise plus a deeper shadow, then settle back. */
+.card-lift {
+  transition: transform 0.15s ease-out, box-shadow 0.15s ease-out;
+}
+.card-lift:active {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 22px rgb(0 0 0 / 0.14);
+}
+
+/* Star sparkle: the star just tapped in a rating pops, with two
+ * little sparkles flying off it. */
+@keyframes star-pop {
+  0% { transform: scale(1) rotate(0deg); }
+  40% { transform: scale(1.5) rotate(-10deg); }
+  70% { transform: scale(0.92) rotate(4deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+.star-burst {
+  display: inline-block;
+  animation: star-pop 0.45s ease-out;
+}
+@keyframes sparkle-fly {
+  0% { opacity: 1; transform: translate(0, 0) scale(0.5); }
+  100% { opacity: 0; transform: translate(var(--dx, 7px), var(--dy, -9px)) scale(1.15); }
+}
+.sparkle {
+  position: absolute;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--gold);
+  pointer-events: none;
+  animation: sparkle-fly 0.5s ease-out forwards;
+}
+
+/* Scrapbook develop: a newly added photo fades in once, like a
+ * polaroid developing — from washed-out and faint to full colour.
+ * Applied only to photos marked fresh on add (see scrapbook.tsx),
+ * never on month open, scroll, or reload. */
+@keyframes photo-develop {
+  0% { opacity: 0.1; filter: sepia(0.45) brightness(1.7) contrast(0.75) saturate(0.7); transform: scale(1.04); }
+  55% { opacity: 0.85; filter: sepia(0.12) brightness(1.12) contrast(0.95) saturate(0.95); transform: scale(1.01); }
+  100% { opacity: 1; filter: none; transform: scale(1); }
+}
+.photo-develop {
+  animation: photo-develop 0.9s ease-out both;
+}
+
+/* December touch: gentle snowfall and a few twinkling lights, winter
+ * only. The overlay never takes taps (pointer-events: none) and the
+ * flakes are plain CSS squares, so it stays light. */
+.winter-cheer {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+  overflow: hidden;
+}
+.winter-flake {
+  position: absolute;
+  top: -12px;
+  background: #fff;
+  animation: winter-fall linear infinite;
+}
+@keyframes winter-fall {
+  0% { transform: translate3d(0, -4vh, 0); }
+  50% { transform: translate3d(var(--drift, 12px), 52vh, 0); }
+  100% { transform: translate3d(0, 108vh, 0); }
+}
+.winter-light {
+  position: absolute;
+  top: 8px;
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  animation: winter-twinkle 1.6s ease-in-out infinite;
+}
+@keyframes winter-twinkle {
+  0%, 100% { opacity: 0.25; transform: scale(0.8); }
+  50% { opacity: 1; transform: scale(1.15); }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .pop-in { animation: none; }
+  .card-lift { transition: none; }
+  .card-lift:active { transform: none; box-shadow: none; }
+  .star-burst { animation: none; }
+  .sparkle { display: none; }
+  .photo-develop { animation: none; }
+  .winter-cheer { display: none; }
 }

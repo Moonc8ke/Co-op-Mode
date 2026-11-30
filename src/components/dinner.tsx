@@ -719,7 +719,7 @@ function DecidedBanner({
   const [editing, setEditing] = useState(false);
 
   return (
-    <div className="pop-in mt-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5">
+    <div className="pop-in card-lift mt-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5">
       <p className="text-xs font-semibold uppercase tracking-wide text-[var(--sage)]">
         ✓ It&apos;s decided
         {day ? ` — ${fmtDay(day)}` : ""}
@@ -873,7 +873,7 @@ function DinnerProposalCard({
 
   return (
     <li
-      className={`rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3.5 shadow-sm ${!isPending && !isAccepted ? "opacity-80" : ""}`}
+      className={`card-lift rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3.5 shadow-sm ${!isPending && !isAccepted ? "opacity-80" : ""}`}
       style={{ borderLeft: "5px solid var(--gold)" }}
     >
       <div className="flex flex-wrap items-center gap-2">

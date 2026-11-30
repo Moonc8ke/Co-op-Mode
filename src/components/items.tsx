@@ -269,7 +269,7 @@ export function ItemCard({
   return (
     <>
       <li
-        className="flex items-start gap-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3 shadow-sm"
+        className="card-lift flex items-start gap-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3 shadow-sm"
         style={{ borderLeft: `5px solid ${meta.color}` }}
       >
         <input

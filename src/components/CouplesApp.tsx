@@ -83,6 +83,7 @@ import { PushBanner } from "./push-banner";
 import { ScrapbookSection } from "./scrapbook";
 import { SpaceInviteCard, SpaceSetupModal } from "./space-setup";
 import SproutLoader from "./sprout-loader";
+import WinterCheer from "./winter-cheer";
 import { TellYouLaterSection } from "./tell-you-later";
 import {
   EmptyNote,
@@ -1003,6 +1004,8 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
 
         {!loading && !loadError && view === "home" && (
           <>
+            {/* December touch: snowfall + twinkling lights, winter only. */}
+            <WinterCheer />
             {/* Hero: just what's coming up, plus one way in to add things. */}
             <header className="pt-6">
               <div className="flex items-center justify-end">

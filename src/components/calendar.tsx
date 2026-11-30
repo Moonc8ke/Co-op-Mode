@@ -220,7 +220,7 @@ export function EventCard({
   return (
     <>
       <li
-        className={`flex items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3 shadow-sm ${past ? "opacity-70" : ""}`}
+        className={`card-lift flex items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3 shadow-sm ${past ? "opacity-70" : ""}`}
       >
         <button
           type="button"

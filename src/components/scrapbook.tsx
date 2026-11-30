@@ -68,6 +68,100 @@ export function ScrapbookSection({
   const [pending, setPending] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
+  // Once-only "polaroid developing" fade-in for a newly added photo.
+  // The id of the photo just saved is kept in state and in
+  // localStorage (so a remount before the animation finishes still
+  // catches it). Each id is consumed after its animation plays — on
+  // animation end, or a 2s timeout as a backstop — so opening a
+  // month, scrolling, or reloading never replays it.
+  const NEW_MEMORIES_KEY = "couples-app-new-memories";
+  const [freshIds, setFreshIds] = useState<ReadonlySet<number>>(new Set());
+
+  // Consume any ids left over from an add that happened before a
+  // remount, then forget them so a later reload can't replay them.
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(NEW_MEMORIES_KEY);
+      if (raw) {
+        const parsed: unknown = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          const ids = parsed.filter(
+            (v): v is number => typeof v === "number",
+          );
+          if (ids.length > 0) setFreshIds(new Set(ids));
+        }
+        window.localStorage.removeItem(NEW_MEMORIES_KEY);
+      }
+    } catch {
+      // localStorage unavailable or corrupt; no photo develops.
+    }
+  }, []);
+
+  // Backstop: whatever is still marked fresh 2s after it arrived is
+  // cleared, so a missed animation end can't leave a stale id behind
+  // (e.g. under reduced motion, where the animation never runs).
+  useEffect(() => {
+    if (freshIds.size === 0) return;
+    const t = window.setTimeout(() => {
+      setFreshIds(new Set());
+      try {
+        window.localStorage.removeItem(NEW_MEMORIES_KEY);
+      } catch {
+        // ignore
+      }
+    }, 2000);
+    return () => window.clearTimeout(t);
+  }, [freshIds]);
+
+  function markFresh(id: number) {
+    setFreshIds((prev) => new Set(prev).add(id));
+    try {
+      const raw = window.localStorage.getItem(NEW_MEMORIES_KEY);
+      const parsed: unknown = raw ? JSON.parse(raw) : [];
+      const ids = Array.isArray(parsed)
+        ? parsed.filter((v): v is number => typeof v === "number")
+        : [];
+      if (!ids.includes(id)) {
+        window.localStorage.setItem(
+          NEW_MEMORIES_KEY,
+          JSON.stringify([...ids, id]),
+        );
+      }
+    } catch {
+      // ignore; the in-memory set still drives the animation.
+    }
+  }
+
+  function clearFresh(id: number) {
+    setFreshIds((prev) => {
+      if (!prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+    try {
+      const raw = window.localStorage.getItem(NEW_MEMORIES_KEY);
+      if (raw) {
+        const parsed: unknown = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          const ids = parsed.filter(
+            (v): v is number => typeof v === "number" && v !== id,
+          );
+          if (ids.length > 0) {
+            window.localStorage.setItem(
+              NEW_MEMORIES_KEY,
+              JSON.stringify(ids),
+            );
+          } else {
+            window.localStorage.removeItem(NEW_MEMORIES_KEY);
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
   // Back navigation: the enlarged memory is a back step (see
   // src/lib/back-nav.ts).
   const viewerNav = useBackLayer("memory-view", selected !== null, () =>
@@ -88,11 +182,12 @@ export function ScrapbookSection({
     setPending(true);
     setFormError("");
     try {
-      await addMemory(supabase, {
+      const id = await addMemory(supabase, {
         caption: caption.trim(),
         memory_date: date,
         file,
       });
+      markFresh(id);
       setFile(null);
       setPreview(null);
       setCaption("");
@@ -183,7 +278,11 @@ export function ScrapbookSection({
                       setSelected(m);
                       viewerNav.open();
                     }}
-                    className={`tape relative bg-white p-2 pb-3 text-left shadow-md transition-transform ${rotations[idx % rotations.length] ?? ""}`}
+                    onAnimationEnd={(e) => {
+                      if (e.animationName === "photo-develop")
+                        clearFresh(m.id);
+                    }}
+                    className={`tape card-lift relative bg-white p-2 pb-3 text-left shadow-md transition-transform ${rotations[idx % rotations.length] ?? ""}${freshIds.has(m.id) ? " photo-develop" : ""}`}
                   >
                     {m.image_url ? (
                       <img
@@ -302,7 +401,7 @@ export function ScrapbookSection({
           onClick={() => viewerNav.closeViaUi()}
         >
           <div
-            className="tape relative max-h-full w-full max-w-md overflow-auto bg-white p-3 pb-4 shadow-xl"
+            className="tape pop-in relative max-h-full w-full max-w-md overflow-auto bg-white p-3 pb-4 shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
             {selected.image_url ? (

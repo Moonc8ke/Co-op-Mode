@@ -267,7 +267,7 @@ function CravingCard({
 
   return (
     <li
-      className={`rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3.5 shadow-sm ${!isOpen ? "opacity-80" : ""}`}
+      className={`card-lift rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3.5 shadow-sm ${!isOpen ? "opacity-80" : ""}`}
       style={{ borderLeft: "5px solid var(--plum)" }}
     >
       <div className="flex flex-wrap items-center gap-2">
