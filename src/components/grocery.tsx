@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { createClient } from "@/lib/supabase/client";
 import {
   addGroceryItem,
@@ -10,7 +10,8 @@ import {
 import { fmtWhen } from "@/lib/seasons";
 import type { GroceryItem, Person } from "@/lib/types";
 import { IdentityMiniPicker } from "./identity";
-import { EmptyNote, SectionHeader, sectionPanelStyle } from "./shared";
+import { DetailDialog, EmptyNote, SectionHeader, sectionPanelStyle } from "./shared";
+import { useBackLayer } from "@/lib/back-nav";
 
 export function GrocerySection({
   items,
@@ -39,35 +40,28 @@ export function GrocerySection({
   collapsed?: boolean;
   onToggleCollapsed?: () => void;
 }) {
-  const supabase = createClient();
   const open = items.filter((i) => !i.is_done);
   const pickedUp = items.filter((i) => i.is_done);
 
-  const [title, setTitle] = useState("");
-  const [note, setNote] = useState("");
-  const [pendingSubmit, setPendingSubmit] = useState(false);
-  const [error, setError] = useState("");
+  // The add pop-out (see GroceryAddForm below), a back step like the
+  // scrapbook's add pop-out.
+  const [showAdd, setShowAdd] = useState(false);
+  const addNav = useBackLayer("add-grocery", showAdd, () => setShowAdd(false));
 
-  async function onAdd(e: FormEvent) {
-    e.preventDefault();
-    if (!title.trim() || pendingSubmit || !me) return;
-    setPendingSubmit(true);
-    setError("");
-    try {
-      await addGroceryItem(supabase, {
-        title: title.trim(),
-        note: note.trim(),
-        wanted_by: me,
-      });
-      setTitle("");
-      setNote("");
-      refresh();
-    } catch {
-      setError("That didn't add. Please try again.");
-    } finally {
-      setPendingSubmit(false);
-    }
+  function openAdd() {
+    setShowAdd(true);
+    addNav.open();
   }
+
+  // Dismiss the add pop-out with the keyboard, like the scrapbook's.
+  useEffect(() => {
+    if (!showAdd) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") addNav.closeViaUi();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showAdd, addNav]);
 
   return (
     <section
@@ -84,6 +78,20 @@ export function GrocerySection({
         collapsed={collapsed}
         onToggle={onToggleCollapsed}
       />
+
+      {/* Top add button, outside the collapsed block so adding works
+          even when the section is tucked away. */}
+      {me !== null && (
+        <div className="mt-3">
+          <button
+            type="button"
+            onClick={openAdd}
+            className="rounded-full bg-[var(--sky)] px-4 py-2 text-sm font-semibold text-[var(--bg)]"
+          >
+            + Add an item
+          </button>
+        </div>
+      )}
 
       {!collapsed && (
         <>
@@ -103,7 +111,8 @@ export function GrocerySection({
             <EmptyNote text="The list is empty. Add what you need for the next shop below." />
           )}
 
-          {/* Add an item — added as whoever is signed in. */}
+          {/* Add an item — added as whoever is signed in. The form
+              lives in the add pop-out; the bottom button opens it. */}
           {me === null ? (
             <div className="mt-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3">
               <p className="text-sm font-semibold">Add to the grocery list</p>
@@ -115,38 +124,15 @@ export function GrocerySection({
               />
             </div>
           ) : (
-            <form
-              onSubmit={onAdd}
-              className="mt-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3"
-            >
-              <p className="text-sm font-semibold">Add to the grocery list</p>
-              <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-                <input
-                  aria-label="Grocery item"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="What do we need? Milk, sage, coffee beans…"
-                  className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-base"
-                />
-                <input
-                  aria-label="Quantity or detail (optional)"
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  placeholder="How much? (optional) — 2 lbs, a dozen…"
-                  className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-base sm:max-w-52"
-                />
-                <button
-                  type="submit"
-                  disabled={!title.trim() || pendingSubmit}
-                  className="rounded-full bg-[var(--sky)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
-                >
-                  {pendingSubmit ? "Adding…" : "Add it →"}
-                </button>
-              </div>
-              {error && (
-                <p className="mt-2 text-sm text-[var(--rose)]">{error}</p>
-              )}
-            </form>
+            <div className="mt-3">
+              <button
+                type="button"
+                onClick={openAdd}
+                className="rounded-full bg-[var(--sky)] px-4 py-2 text-sm font-semibold text-[var(--bg)]"
+              >
+                + Add an item
+              </button>
+            </div>
           )}
 
           {pickedUp.length > 0 && (
@@ -169,7 +155,104 @@ export function GrocerySection({
           )}
         </>
       )}
+
+      {showAdd && (
+        <DetailDialog
+          label="Add to the grocery list"
+          onClose={() => addNav.closeViaUi()}
+        >
+          <GroceryAddForm
+            me={me}
+            onSaved={() => {
+              refresh();
+              addNav.closeViaUi();
+            }}
+            onCancel={() => addNav.closeViaUi()}
+          />
+        </DetailDialog>
+      )}
     </section>
+  );
+}
+
+/** The add-to-the-list form (item, quantity), shown in the add
+ * pop-out — same fields and validation as the old inline form. */
+function GroceryAddForm({
+  me,
+  onSaved,
+  onCancel,
+}: {
+  me: Person | null;
+  onSaved: () => void;
+  onCancel: () => void;
+}) {
+  const supabase = createClient();
+  const [title, setTitle] = useState("");
+  const [note, setNote] = useState("");
+  const [pendingSubmit, setPendingSubmit] = useState(false);
+  const [error, setError] = useState("");
+
+  async function onAdd(e: FormEvent) {
+    e.preventDefault();
+    if (!title.trim() || pendingSubmit || !me) return;
+    setPendingSubmit(true);
+    setError("");
+    try {
+      await addGroceryItem(supabase, {
+        title: title.trim(),
+        note: note.trim(),
+        wanted_by: me,
+      });
+      setTitle("");
+      setNote("");
+      onSaved();
+    } catch {
+      setError("That didn't add. Please try again.");
+    } finally {
+      setPendingSubmit(false);
+    }
+  }
+
+  return (
+    <form
+      onSubmit={onAdd}
+      className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3"
+    >
+      <p className="text-sm font-semibold">Add to the grocery list</p>
+      <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+        <input
+          aria-label="Grocery item"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder="What do we need? Milk, sage, coffee beans…"
+          className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-base"
+        />
+        <input
+          aria-label="Quantity or detail (optional)"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          placeholder="How much? (optional) — 2 lbs, a dozen…"
+          className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-base sm:max-w-52"
+        />
+        <button
+          type="submit"
+          disabled={!title.trim() || pendingSubmit}
+          className="rounded-full bg-[var(--sky)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
+        >
+          {pendingSubmit ? "Adding…" : "Add it →"}
+        </button>
+        <button
+          type="button"
+          onClick={onCancel}
+          className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm font-medium"
+        >
+          Never mind
+        </button>
+      </div>
+      {error && (
+        <p className="mt-2 text-sm text-[var(--rose)]">{error}</p>
+      )}
+    </form>
   );
 }
 

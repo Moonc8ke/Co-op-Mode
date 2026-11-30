@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { createClient } from "@/lib/supabase/client";
 import {
   counterDinnerProposal,
@@ -68,8 +68,27 @@ export function DinnerDecisionsSection({
   collapsed?: boolean;
   onToggleCollapsed?: () => void;
 }) {
-  const supabase = createClient();
   const today = todayStr();
+
+  // The add pop-out (see DinnerSuggestForm below), a back step like
+  // the scrapbook's add pop-out.
+  const [showAdd, setShowAdd] = useState(false);
+  const addNav = useBackLayer("add-dinner", showAdd, () => setShowAdd(false));
+
+  function openAdd() {
+    setShowAdd(true);
+    addNav.open();
+  }
+
+  // Dismiss the add pop-out with the keyboard, like the scrapbook's.
+  useEffect(() => {
+    if (!showAdd) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") addNav.closeViaUi();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showAdd, addNav]);
 
   // Rate right after logging: the "Cooked it" button opens a pop-out
   // for the just-logged dish (or the already-logged one), so the
@@ -126,34 +145,6 @@ export function DinnerDecisionsSection({
     return a.date < b.date ? -1 : a.date > b.date ? 1 : 0;
   });
 
-  const [title, setTitle] = useState("");
-  const [date, setDate] = useState(todayStr());
-  const [notes, setNotes] = useState("");
-  const [pendingSubmit, setPendingSubmit] = useState(false);
-  const [error, setError] = useState("");
-
-  async function onPropose(e: FormEvent) {
-    e.preventDefault();
-    if (!title.trim() || pendingSubmit || !me) return;
-    setPendingSubmit(true);
-    setError("");
-    try {
-      await proposeDinner(supabase, {
-        title: title.trim(),
-        notes: notes.trim(),
-        suggested_by: me,
-        dinner_date: date || null,
-      });
-      setTitle("");
-      setNotes("");
-      refresh();
-    } catch {
-      setError("That suggestion didn't send. Please try again.");
-    } finally {
-      setPendingSubmit(false);
-    }
-  }
-
   return (
     <>
     <section
@@ -176,6 +167,20 @@ export function DinnerDecisionsSection({
         collapsed={collapsed}
         onToggle={onToggleCollapsed}
       />
+
+      {/* Top add button, outside the collapsed block so suggesting
+          works even when the section is tucked away. */}
+      {me !== null && (
+        <div className="mt-3">
+          <button
+            type="button"
+            onClick={openAdd}
+            className="rounded-full bg-[var(--gold)] px-4 py-2 text-sm font-semibold text-[var(--bg)]"
+          >
+            + Suggest a dinner
+          </button>
+        </div>
+      )}
 
       {!collapsed && (
         <>
@@ -231,7 +236,8 @@ export function DinnerDecisionsSection({
         <EmptyNote text="No dinners on the table this week yet. Suggest something below and let everyone else decide." />
       )}
 
-      {/* Suggest a dinner — posted as whoever is signed in. */}
+      {/* Suggest a dinner — posted as whoever is signed in. The form
+          lives in the add pop-out; the bottom button opens it. */}
       {me === null ? (
         <div className="mt-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3">
           <p className="text-sm font-semibold">Suggest a dinner</p>
@@ -243,71 +249,15 @@ export function DinnerDecisionsSection({
           />
         </div>
       ) : (
-        <form
-          onSubmit={onPropose}
-          className="mt-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3"
-        >
-          <p className="text-sm font-semibold">Suggest a dinner</p>
-          <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-            <input
-              aria-label="Dinner idea to suggest"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="What are you thinking? Tacos, that chili, takeout…"
-              className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-base"
-            />
-            <input
-              type="date"
-              aria-label="Night for this dinner"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-base"
-            />
-            <button
-              type="submit"
-              disabled={!title.trim() || pendingSubmit}
-              className="rounded-full bg-[var(--gold)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
-            >
-              {pendingSubmit ? "Sending…" : "Suggest dinner →"}
-            </button>
-          </div>
-          <input
-            aria-label="Notes for this dinner suggestion (optional)"
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            placeholder="Notes (optional) — we have the ingredients, 30 mins, cozy night in…"
-            className="mt-2 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
-          />
-          {dinnerIdeas.length > 0 && (
-            <div className="mt-2">
-              <p className="text-xs font-semibold uppercase tracking-wide text-[var(--dim)]">
-                Or pick from your dinner ideas
-              </p>
-              <div className="mt-1.5 flex flex-wrap gap-1.5">
-                {dinnerIdeas.slice(0, 6).map((idea) => (
-                  <button
-                    key={idea.id}
-                    type="button"
-                    aria-label={`Suggest dinner idea: ${idea.title}`}
-                    onClick={() => {
-                      setTitle(idea.title);
-                      if (idea.notes) setNotes(idea.notes);
-                    }}
-                    className="rounded-full border px-3 py-1.5 text-sm font-medium"
-                    style={{
-                      background: "var(--surface)",
-                      borderColor: "var(--gold)",
-                      color: "var(--gold)",
-                    }}
-                  >
-                    {idea.title}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-          {error && <p className="mt-2 text-sm text-[var(--rose)]">{error}</p>}
-        </form>
+        <div className="mt-3">
+          <button
+            type="button"
+            onClick={openAdd}
+            className="rounded-full bg-[var(--gold)] px-4 py-2 text-sm font-semibold text-[var(--bg)]"
+          >
+            + Suggest a dinner
+          </button>
+        </div>
       )}
 
       {past.length > 0 && (
@@ -368,7 +318,142 @@ export function DinnerDecisionsSection({
           onClose={() => rateNav.closeViaUi()}
         />
       )}
+      {showAdd && (
+        <DetailDialog
+          label="Suggest a dinner"
+          onClose={() => addNav.closeViaUi()}
+        >
+          <DinnerSuggestForm
+            me={me}
+            dinnerIdeas={dinnerIdeas}
+            onSaved={() => {
+              refresh();
+              addNav.closeViaUi();
+            }}
+            onCancel={() => addNav.closeViaUi()}
+          />
+        </DetailDialog>
+      )}
     </>
+  );
+}
+
+/** The suggest-a-dinner form (dish, night, notes, plus chips from
+ * the dinner ideas), shown in the add pop-out — same fields and
+ * validation as the old inline form. */
+function DinnerSuggestForm({
+  me,
+  dinnerIdeas,
+  onSaved,
+  onCancel,
+}: {
+  me: Person | null;
+  dinnerIdeas: Item[];
+  onSaved: () => void;
+  onCancel: () => void;
+}) {
+  const supabase = createClient();
+  const [title, setTitle] = useState("");
+  const [date, setDate] = useState(todayStr());
+  const [notes, setNotes] = useState("");
+  const [pendingSubmit, setPendingSubmit] = useState(false);
+  const [error, setError] = useState("");
+
+  async function onPropose(e: FormEvent) {
+    e.preventDefault();
+    if (!title.trim() || pendingSubmit || !me) return;
+    setPendingSubmit(true);
+    setError("");
+    try {
+      await proposeDinner(supabase, {
+        title: title.trim(),
+        notes: notes.trim(),
+        suggested_by: me,
+        dinner_date: date || null,
+      });
+      setTitle("");
+      setNotes("");
+      onSaved();
+    } catch {
+      setError("That suggestion didn't send. Please try again.");
+    } finally {
+      setPendingSubmit(false);
+    }
+  }
+
+  return (
+    <form
+      onSubmit={onPropose}
+      className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3"
+    >
+      <p className="text-sm font-semibold">Suggest a dinner</p>
+      <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+        <input
+          aria-label="Dinner idea to suggest"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder="What are you thinking? Tacos, that chili, takeout…"
+          className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-base"
+        />
+        <input
+          type="date"
+          aria-label="Night for this dinner"
+          value={date}
+          onChange={(e) => setDate(e.target.value)}
+          className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-base"
+        />
+        <button
+          type="submit"
+          disabled={!title.trim() || pendingSubmit}
+          className="rounded-full bg-[var(--gold)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
+        >
+          {pendingSubmit ? "Sending…" : "Suggest dinner →"}
+        </button>
+        <button
+          type="button"
+          onClick={onCancel}
+          className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm font-medium"
+        >
+          Never mind
+        </button>
+      </div>
+      <input
+        aria-label="Notes for this dinner suggestion (optional)"
+        value={notes}
+        onChange={(e) => setNotes(e.target.value)}
+        placeholder="Notes (optional) — we have the ingredients, 30 mins, cozy night in…"
+        className="mt-2 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+      />
+      {dinnerIdeas.length > 0 && (
+        <div className="mt-2">
+          <p className="text-xs font-semibold uppercase tracking-wide text-[var(--dim)]">
+            Or pick from your dinner ideas
+          </p>
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {dinnerIdeas.slice(0, 6).map((idea) => (
+              <button
+                key={idea.id}
+                type="button"
+                aria-label={`Suggest dinner idea: ${idea.title}`}
+                onClick={() => {
+                  setTitle(idea.title);
+                  if (idea.notes) setNotes(idea.notes);
+                }}
+                className="rounded-full border px-3 py-1.5 text-sm font-medium"
+                style={{
+                  background: "var(--surface)",
+                  borderColor: "var(--gold)",
+                  color: "var(--gold)",
+                }}
+              >
+                {idea.title}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {error && <p className="mt-2 text-sm text-[var(--rose)]">{error}</p>}
+    </form>
   );
 }
 

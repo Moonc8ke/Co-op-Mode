@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { createClient } from "@/lib/supabase/client";
 import {
   addCookedDish,
@@ -10,7 +10,8 @@ import {
 import { fmtFull, todayStr } from "@/lib/seasons";
 import type { CookedDish, DishRating, Person } from "@/lib/types";
 import { IdentityMiniPicker } from "./identity";
-import { EmptyNote, SectionHeader, sectionPanelStyle } from "./shared";
+import { DetailDialog, EmptyNote, SectionHeader, sectionPanelStyle } from "./shared";
+import { useBackLayer } from "@/lib/back-nav";
 
 /** Renders stars as filled/empty glyphs, e.g. ★★★☆☆ for 3 of 5. */
 function Stars({ value, size }: { value: number; size?: string }) {
@@ -90,10 +91,10 @@ export function StarPicker({
                 className="sparkle"
                 style={
                   {
-                    top: -2,
-                    right: -2,
-                    "--dx": "7px",
-                    "--dy": "-9px",
+                    top: -4,
+                    right: -4,
+                    "--dx": "13px",
+                    "--dy": "-16px",
                   } as CSSProperties
                 }
               >
@@ -104,11 +105,26 @@ export function StarPicker({
                 className="sparkle"
                 style={
                   {
-                    bottom: 0,
-                    left: -3,
-                    "--dx": "-8px",
-                    "--dy": "7px",
-                    animationDelay: "0.06s",
+                    bottom: -2,
+                    left: -5,
+                    "--dx": "-15px",
+                    "--dy": "13px",
+                    animationDelay: "0.08s",
+                  } as CSSProperties
+                }
+              >
+                ✦
+              </span>
+              <span
+                aria-hidden
+                className="sparkle"
+                style={
+                  {
+                    top: -5,
+                    left: -4,
+                    "--dx": "-12px",
+                    "--dy": "-14px",
+                    animationDelay: "0.04s",
                   } as CSSProperties
                 }
               >
@@ -152,33 +168,25 @@ export function CookedSection({
   collapsed?: boolean;
   onToggleCollapsed?: () => void;
 }) {
-  const supabase = createClient();
+  // The add pop-out (see CookedLogForm below), a back step like the
+  // scrapbook's add pop-out.
+  const [showAdd, setShowAdd] = useState(false);
+  const addNav = useBackLayer("add-cooked", showAdd, () => setShowAdd(false));
 
-  const [title, setTitle] = useState("");
-  const [date, setDate] = useState(todayStr());
-  const [pendingSubmit, setPendingSubmit] = useState(false);
-  const [error, setError] = useState("");
-
-  async function onAdd(e: FormEvent) {
-    e.preventDefault();
-    if (!title.trim() || !date || pendingSubmit || !me) return;
-    setPendingSubmit(true);
-    setError("");
-    try {
-      await addCookedDish(supabase, {
-        title: title.trim(),
-        cooked_date: date,
-        cooked_by: me,
-      });
-      setTitle("");
-      setDate(todayStr());
-      refresh();
-    } catch {
-      setError("That didn't save. Please try again.");
-    } finally {
-      setPendingSubmit(false);
-    }
+  function openAdd() {
+    setShowAdd(true);
+    addNav.open();
   }
+
+  // Dismiss the add pop-out with the keyboard, like the scrapbook's.
+  useEffect(() => {
+    if (!showAdd) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") addNav.closeViaUi();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showAdd, addNav]);
 
   return (
     <section
@@ -195,6 +203,20 @@ export function CookedSection({
         collapsed={collapsed}
         onToggle={onToggleCollapsed}
       />
+
+      {/* Top add button, outside the collapsed block so adding works
+          even when the section is tucked away. */}
+      {me !== null && (
+        <div className="mt-3">
+          <button
+            type="button"
+            onClick={openAdd}
+            className="rounded-full bg-[var(--gold)] px-4 py-2 text-sm font-semibold text-[var(--bg)]"
+          >
+            + Log a dish
+          </button>
+        </div>
+      )}
 
       {!collapsed && (
         <>
@@ -217,7 +239,8 @@ export function CookedSection({
 
           {/* Log a dish straight from here — logged as whoever is
               signed in. Dishes from a recipe idea come in through
-              that idea's “Cooked it” button instead. */}
+              that idea's “Cooked it” button instead. The form lives
+              in the add pop-out; the bottom button opens it. */}
           {me === null ? (
             <div className="mt-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3">
               <p className="text-sm font-semibold">Log a dish you cooked</p>
@@ -229,42 +252,116 @@ export function CookedSection({
               />
             </div>
           ) : (
-            <form
-              onSubmit={onAdd}
-              className="mt-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3"
-            >
-              <p className="text-sm font-semibold">Log a dish you cooked</p>
-              <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-                <input
-                  aria-label="Dish you cooked"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="What did you make? Sheet-pan chicken, chili…"
-                  className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-base"
-                />
-                <input
-                  type="date"
-                  aria-label="Date cooked"
-                  value={date}
-                  onChange={(e) => setDate(e.target.value)}
-                  className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-base"
-                />
-                <button
-                  type="submit"
-                  disabled={!title.trim() || !date || pendingSubmit}
-                  className="rounded-full bg-[var(--gold)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
-                >
-                  {pendingSubmit ? "Saving…" : "Log it →"}
-                </button>
-              </div>
-              {error && (
-                <p className="mt-2 text-sm text-[var(--rose)]">{error}</p>
-              )}
-            </form>
+            <div className="mt-3">
+              <button
+                type="button"
+                onClick={openAdd}
+                className="rounded-full bg-[var(--gold)] px-4 py-2 text-sm font-semibold text-[var(--bg)]"
+              >
+                + Log a dish
+              </button>
+            </div>
           )}
         </>
       )}
+
+      {showAdd && (
+        <DetailDialog
+          label="Log a dish you cooked"
+          onClose={() => addNav.closeViaUi()}
+        >
+          <CookedLogForm
+            me={me}
+            onSaved={() => {
+              refresh();
+              addNav.closeViaUi();
+            }}
+            onCancel={() => addNav.closeViaUi()}
+          />
+        </DetailDialog>
+      )}
     </section>
+  );
+}
+
+/** The log-a-dish form (dish, date), shown in the add pop-out —
+ * same fields and validation as the old inline form. */
+function CookedLogForm({
+  me,
+  onSaved,
+  onCancel,
+}: {
+  me: Person | null;
+  onSaved: () => void;
+  onCancel: () => void;
+}) {
+  const supabase = createClient();
+  const [title, setTitle] = useState("");
+  const [date, setDate] = useState(todayStr());
+  const [pendingSubmit, setPendingSubmit] = useState(false);
+  const [error, setError] = useState("");
+
+  async function onAdd(e: FormEvent) {
+    e.preventDefault();
+    if (!title.trim() || !date || pendingSubmit || !me) return;
+    setPendingSubmit(true);
+    setError("");
+    try {
+      await addCookedDish(supabase, {
+        title: title.trim(),
+        cooked_date: date,
+        cooked_by: me,
+      });
+      setTitle("");
+      setDate(todayStr());
+      onSaved();
+    } catch {
+      setError("That didn't save. Please try again.");
+    } finally {
+      setPendingSubmit(false);
+    }
+  }
+
+  return (
+    <form
+      onSubmit={onAdd}
+      className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3"
+    >
+      <p className="text-sm font-semibold">Log a dish you cooked</p>
+      <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+        <input
+          aria-label="Dish you cooked"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder="What did you make? Sheet-pan chicken, chili…"
+          className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-base"
+        />
+        <input
+          type="date"
+          aria-label="Date cooked"
+          value={date}
+          onChange={(e) => setDate(e.target.value)}
+          className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-base"
+        />
+        <button
+          type="submit"
+          disabled={!title.trim() || !date || pendingSubmit}
+          className="rounded-full bg-[var(--gold)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
+        >
+          {pendingSubmit ? "Saving…" : "Log it →"}
+        </button>
+        <button
+          type="button"
+          onClick={onCancel}
+          className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm font-medium"
+        >
+          Never mind
+        </button>
+      </div>
+      {error && (
+        <p className="mt-2 text-sm text-[var(--rose)]">{error}</p>
+      )}
+    </form>
   );
 }
 

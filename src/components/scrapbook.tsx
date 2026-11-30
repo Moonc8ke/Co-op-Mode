@@ -68,7 +68,7 @@ export function ScrapbookSection({
   // The id of the photo just saved is kept in state and in
   // localStorage (so a remount before the animation finishes still
   // catches it). Each id is consumed after its animation plays — on
-  // animation end, or a 2s timeout as a backstop — so opening a
+  // animation end, or a 2.5s timeout as a backstop — so opening a
   // month, scrolling, or reloading never replays it.
   const NEW_MEMORIES_KEY = "couples-app-new-memories";
   const [freshIds, setFreshIds] = useState<ReadonlySet<number>>(new Set());
@@ -93,9 +93,11 @@ export function ScrapbookSection({
     }
   }, []);
 
-  // Backstop: whatever is still marked fresh 2s after it arrived is
+  // Backstop: whatever is still marked fresh 2.5s after it arrived is
   // cleared, so a missed animation end can't leave a stale id behind
   // (e.g. under reduced motion, where the animation never runs).
+  // The timeout is the 1.9s develop animation plus a margin, so it
+  // can never fire before the animation ends.
   useEffect(() => {
     if (freshIds.size === 0) return;
     const t = window.setTimeout(() => {
@@ -105,7 +107,7 @@ export function ScrapbookSection({
       } catch {
         // ignore
       }
-    }, 2000);
+    }, 2500);
     return () => window.clearTimeout(t);
   }, [freshIds]);
 

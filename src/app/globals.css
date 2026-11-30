@@ -104,29 +104,29 @@
   box-shadow: 0 10px 22px rgb(0 0 0 / 0.14);
 }
 
-/* Star sparkle: the star just tapped in a rating pops, with two
- * little sparkles flying off it. */
+/* Star sparkle: the star just tapped in a rating pops big, with three
+ * bigger sparkles flying off it. */
 @keyframes star-pop {
   0% { transform: scale(1) rotate(0deg); }
-  40% { transform: scale(1.5) rotate(-10deg); }
-  70% { transform: scale(0.92) rotate(4deg); }
+  40% { transform: scale(2.1) rotate(-14deg); }
+  70% { transform: scale(0.9) rotate(5deg); }
   100% { transform: scale(1) rotate(0deg); }
 }
 .star-burst {
   display: inline-block;
-  animation: star-pop 0.45s ease-out;
+  animation: star-pop 0.6s ease-out;
 }
 @keyframes sparkle-fly {
   0% { opacity: 1; transform: translate(0, 0) scale(0.5); }
-  100% { opacity: 0; transform: translate(var(--dx, 7px), var(--dy, -9px)) scale(1.15); }
+  100% { opacity: 0; transform: translate(var(--dx, 13px), var(--dy, -16px)) scale(1.6); }
 }
 .sparkle {
   position: absolute;
-  font-size: 11px;
+  font-size: 15px;
   line-height: 1;
   color: var(--gold);
   pointer-events: none;
-  animation: sparkle-fly 0.5s ease-out forwards;
+  animation: sparkle-fly 0.65s ease-out forwards;
 }
 
 /* Scrapbook develop: a newly added photo fades in once, like a
@@ -139,7 +139,7 @@
   100% { opacity: 1; filter: none; transform: scale(1); }
 }
 .photo-develop {
-  animation: photo-develop 0.9s ease-out both;
+  animation: photo-develop 1.9s ease-out both;
 }
 
 /* December touch: gentle snowfall and a few twinkling lights, winter

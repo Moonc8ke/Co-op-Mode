@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { createClient } from "@/lib/supabase/client";
 import {
   addTellYouLater,
@@ -10,7 +10,8 @@ import {
 import { fmtWhen } from "@/lib/seasons";
 import type { Person, TellYouLater, TellYouLaterKind } from "@/lib/types";
 import { IdentityMiniPicker } from "./identity";
-import { EmptyNote, SectionHeader, sectionPanelStyle } from "./shared";
+import { DetailDialog, EmptyNote, SectionHeader, sectionPanelStyle } from "./shared";
+import { useBackLayer } from "@/lib/back-nav";
 
 const KIND_META: Record<
   TellYouLaterKind,
@@ -78,37 +79,30 @@ export function TellYouLaterSection({
   collapsed?: boolean;
   onToggleCollapsed?: () => void;
 }) {
-  const supabase = createClient();
   const open = entries.filter((e) => !e.is_done);
   const done = entries.filter((e) => e.is_done);
 
-  const [kind, setKind] = useState<TellYouLaterKind>("tell");
-  const [text, setText] = useState("");
-  const [note, setNote] = useState("");
-  const [pendingSubmit, setPendingSubmit] = useState(false);
-  const [error, setError] = useState("");
+  // The add pop-out (see TellYouLaterPostForm below), a back step like
+  // the scrapbook's add pop-out.
+  const [showAdd, setShowAdd] = useState(false);
+  const addNav = useBackLayer("add-tell-you-later", showAdd, () =>
+    setShowAdd(false),
+  );
 
-  async function onPost(e: FormEvent) {
-    e.preventDefault();
-    if (!text.trim() || pendingSubmit || !me) return;
-    setPendingSubmit(true);
-    setError("");
-    try {
-      await addTellYouLater(supabase, {
-        text: text.trim(),
-        kind,
-        note: note.trim(),
-        wanted_by: me,
-      });
-      setText("");
-      setNote("");
-      refresh();
-    } catch {
-      setError("That note didn't post. Please try again.");
-    } finally {
-      setPendingSubmit(false);
-    }
+  function openAdd() {
+    setShowAdd(true);
+    addNav.open();
   }
+
+  // Dismiss the add pop-out with the keyboard, like the scrapbook's.
+  useEffect(() => {
+    if (!showAdd) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") addNav.closeViaUi();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showAdd, addNav]);
 
   return (
     <section
@@ -125,6 +119,20 @@ export function TellYouLaterSection({
         collapsed={collapsed}
         onToggle={onToggleCollapsed}
       />
+
+      {/* Top add button, outside the collapsed block so adding works
+          even when the section is tucked away. */}
+      {me !== null && (
+        <div className="mt-3">
+          <button
+            type="button"
+            onClick={openAdd}
+            className="rounded-full bg-[var(--sky)] px-4 py-2 text-sm font-semibold text-[var(--bg)]"
+          >
+            + Add a note
+          </button>
+        </div>
+      )}
 
       {!collapsed && (
         <>
@@ -144,7 +152,8 @@ export function TellYouLaterSection({
             <EmptyNote text="Nothing waiting to be told. When something pops into your head, leave it here for everyone else." />
           )}
 
-          {/* Post a note — posted as whoever is signed in. */}
+          {/* Post a note — posted as whoever is signed in. The form
+              lives in the add pop-out; the bottom button opens it. */}
           {me === null ? (
             <div className="mt-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3">
               <p className="text-sm font-semibold">Leave a note for later</p>
@@ -156,71 +165,15 @@ export function TellYouLaterSection({
               />
             </div>
           ) : (
-            <form
-              onSubmit={onPost}
-              className="mt-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3"
-            >
-              <p className="text-sm font-semibold">Leave a note for later</p>
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                {(["tell", "do", "news"] as TellYouLaterKind[]).map((k) => (
-                  <button
-                    key={k}
-                    type="button"
-                    aria-pressed={kind === k}
-                    aria-label={
-                      k === "tell"
-                        ? "This is something to tell everyone else"
-                        : k === "do"
-                          ? "This is something to remember to do"
-                          : "This is good news to celebrate later"
-                    }
-                    onClick={() => setKind(k)}
-                    className={`rounded-full px-3.5 py-1.5 text-sm font-semibold ${
-                      kind === k
-                        ? "text-white shadow-sm"
-                        : "border border-[var(--border)] bg-[var(--bg)]"
-                    }`}
-                    style={
-                      kind === k ? { background: "var(--sky)" } : undefined
-                    }
-                  >
-                    {KIND_META[k].chip}
-                  </button>
-                ))}
-              </div>
-              <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-                <input
-                  aria-label={
-                    kind === "tell"
-                      ? "What do you want to tell everyone else"
-                      : kind === "do"
-                        ? "What should you remember to do"
-                        : "What is the good news"
-                  }
-                  value={text}
-                  onChange={(e) => setText(e.target.value)}
-                  placeholder={KIND_META[kind].placeholder}
-                  className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-base"
-                />
-                <button
-                  type="submit"
-                  disabled={!text.trim() || pendingSubmit}
-                  className="rounded-full bg-[var(--sky)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
-                >
-                  {pendingSubmit ? "Posting…" : "Post it →"}
-                </button>
-              </div>
-              <input
-                aria-label="When should this come up (optional)"
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder="When? (optional) — tonight, this weekend, when we're together…"
-                className="mt-2 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
-              />
-              {error && (
-                <p className="mt-2 text-sm text-[var(--rose)]">{error}</p>
-              )}
-            </form>
+            <div className="mt-3">
+              <button
+                type="button"
+                onClick={openAdd}
+                className="rounded-full bg-[var(--sky)] px-4 py-2 text-sm font-semibold text-[var(--bg)]"
+              >
+                + Add a note
+              </button>
+            </div>
           )}
 
           {done.length > 0 && (
@@ -243,7 +196,139 @@ export function TellYouLaterSection({
           )}
         </>
       )}
+
+      {showAdd && (
+        <DetailDialog
+          label="Leave a note for later"
+          onClose={() => addNav.closeViaUi()}
+        >
+          <TellYouLaterPostForm
+            me={me}
+            onSaved={() => {
+              refresh();
+              addNav.closeViaUi();
+            }}
+            onCancel={() => addNav.closeViaUi()}
+          />
+        </DetailDialog>
+      )}
     </section>
+  );
+}
+
+/** The post-a-note form (kind, text, when), shown in the add pop-out
+ * — same fields and validation as the old inline form. */
+function TellYouLaterPostForm({
+  me,
+  onSaved,
+  onCancel,
+}: {
+  me: Person | null;
+  onSaved: () => void;
+  onCancel: () => void;
+}) {
+  const supabase = createClient();
+  const [kind, setKind] = useState<TellYouLaterKind>("tell");
+  const [text, setText] = useState("");
+  const [note, setNote] = useState("");
+  const [pendingSubmit, setPendingSubmit] = useState(false);
+  const [error, setError] = useState("");
+
+  async function onPost(e: FormEvent) {
+    e.preventDefault();
+    if (!text.trim() || pendingSubmit || !me) return;
+    setPendingSubmit(true);
+    setError("");
+    try {
+      await addTellYouLater(supabase, {
+        text: text.trim(),
+        kind,
+        note: note.trim(),
+        wanted_by: me,
+      });
+      setText("");
+      setNote("");
+      onSaved();
+    } catch {
+      setError("That note didn't post. Please try again.");
+    } finally {
+      setPendingSubmit(false);
+    }
+  }
+
+  return (
+    <form
+      onSubmit={onPost}
+      className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3"
+    >
+      <p className="text-sm font-semibold">Leave a note for later</p>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        {(["tell", "do", "news"] as TellYouLaterKind[]).map((k) => (
+          <button
+            key={k}
+            type="button"
+            aria-pressed={kind === k}
+            aria-label={
+              k === "tell"
+                ? "This is something to tell everyone else"
+                : k === "do"
+                  ? "This is something to remember to do"
+                  : "This is good news to celebrate later"
+            }
+            onClick={() => setKind(k)}
+            className={`rounded-full px-3.5 py-1.5 text-sm font-semibold ${
+              kind === k
+                ? "text-white shadow-sm"
+                : "border border-[var(--border)] bg-[var(--bg)]"
+            }`}
+            style={
+              kind === k ? { background: "var(--sky)" } : undefined
+            }
+          >
+            {KIND_META[k].chip}
+          </button>
+        ))}
+      </div>
+      <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+        <input
+          aria-label={
+            kind === "tell"
+              ? "What do you want to tell everyone else"
+              : kind === "do"
+                ? "What should you remember to do"
+                : "What is the good news"
+          }
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder={KIND_META[kind].placeholder}
+          className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-base"
+        />
+        <button
+          type="submit"
+          disabled={!text.trim() || pendingSubmit}
+          className="rounded-full bg-[var(--sky)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
+        >
+          {pendingSubmit ? "Posting…" : "Post it →"}
+        </button>
+        <button
+          type="button"
+          onClick={onCancel}
+          className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm font-medium"
+        >
+          Never mind
+        </button>
+      </div>
+      <input
+        aria-label="When should this come up (optional)"
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+        placeholder="When? (optional) — tonight, this weekend, when we're together…"
+        className="mt-2 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+      />
+      {error && (
+        <p className="mt-2 text-sm text-[var(--rose)]">{error}</p>
+      )}
+    </form>
   );
 }
 

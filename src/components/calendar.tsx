@@ -26,6 +26,26 @@ export function CalendarSection({
   const past = events.filter(
     (e) => e.event_date < today && e.is_done !== true,
   );
+
+  // The add pop-out (see AddEventForm below), a back step like the
+  // scrapbook's add pop-out.
+  const [showAdd, setShowAdd] = useState(false);
+  const addNav = useBackLayer("add-event", showAdd, () => setShowAdd(false));
+
+  function openAdd() {
+    setShowAdd(true);
+    addNav.open();
+  }
+
+  // Dismiss the add pop-out with the keyboard, like the scrapbook's.
+  useEffect(() => {
+    if (!showAdd) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") addNav.closeViaUi();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showAdd, addNav]);
   return (
     <section
       aria-label="Shared calendar"
@@ -40,6 +60,16 @@ export function CalendarSection({
         pill={upcoming.length > 0 ? `${upcoming.length} coming up` : undefined}
       />
 
+      <div className="mt-3">
+        <button
+          type="button"
+          onClick={openAdd}
+          className="rounded-full bg-[var(--teal)] px-4 py-2 text-sm font-semibold text-[var(--bg)]"
+        >
+          + Add a plan
+        </button>
+      </div>
+
       {upcoming.length === 0 ? (
         <EmptyNote text="No plans coming up. Add your next date, trip, or just a cozy night in." />
       ) : (
@@ -50,7 +80,16 @@ export function CalendarSection({
         </ul>
       )}
 
-      <AddEventForm refresh={refresh} />
+      {/* The form lives in the add pop-out; the bottom button opens it. */}
+      <div className="mt-3">
+        <button
+          type="button"
+          onClick={openAdd}
+          className="rounded-full bg-[var(--teal)] px-4 py-2 text-sm font-semibold text-[var(--bg)]"
+        >
+          + Add a plan
+        </button>
+      </div>
 
       {done.length > 0 && (
         <details className="mt-3">
@@ -76,6 +115,19 @@ export function CalendarSection({
             ))}
           </ul>
         </details>
+      )}
+
+      {showAdd && (
+        <DetailDialog
+          label="Add a plan"
+          onClose={() => addNav.closeViaUi()}
+        >
+          <AddEventForm
+            refresh={refresh}
+            onSaved={() => addNav.closeViaUi()}
+            onCancel={() => addNav.closeViaUi()}
+          />
+        </DetailDialog>
       )}
     </section>
   );
@@ -559,7 +611,20 @@ export function EventCard({
   );
 }
 
-function AddEventForm({ refresh }: { refresh: () => void }) {
+/** The add-a-plan form (title, date, time, location, notes, and the
+ * opt-in countdown), shown in the add pop-out — same fields and
+ * validation as the old inline form. When onSaved is given, the form
+ * calls it after saving (the pop-out closes); otherwise it just
+ * refreshes in place. */
+function AddEventForm({
+  refresh,
+  onSaved,
+  onCancel,
+}: {
+  refresh: () => void;
+  onSaved?: () => void;
+  onCancel?: () => void;
+}) {
   const supabase = createClient();
   const [title, setTitle] = useState("");
   const [date, setDate] = useState(todayStr());
@@ -590,6 +655,7 @@ function AddEventForm({ refresh }: { refresh: () => void }) {
       setNotes("");
       setCountdown(false);
       refresh();
+      onSaved?.();
     } catch {
       setError("That didn't save. Please try again.");
     } finally {
@@ -600,7 +666,7 @@ function AddEventForm({ refresh }: { refresh: () => void }) {
   return (
     <form
       onSubmit={onSubmit}
-      className="mt-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3"
+      className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3"
     >
       <div className="flex flex-col gap-2 sm:flex-row">
         <input
@@ -624,6 +690,15 @@ function AddEventForm({ refresh }: { refresh: () => void }) {
         >
           {pending ? "Adding…" : "Add plan"}
         </button>
+        {onCancel && (
+          <button
+            type="button"
+            onClick={onCancel}
+            className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm font-medium"
+          >
+            Never mind
+          </button>
+        )}
       </div>
       <div className="mt-2 flex flex-col gap-2 sm:flex-row">
         <input

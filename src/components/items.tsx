@@ -45,6 +45,29 @@ export function CategorySection({
   const open = mine.filter((i) => i.status === "idea");
   const done = mine.filter((i) => i.status === "done");
 
+  // The add pop-out (see AddItemForm below), a back step like the
+  // scrapbook's add pop-out. One per category, so the back-layer key
+  // carries the category.
+  const [showAddDialog, setShowAddDialog] = useState(false);
+  const addNav = useBackLayer(`add-item-${category}`, showAddDialog, () =>
+    setShowAddDialog(false),
+  );
+
+  function openAdd() {
+    setShowAddDialog(true);
+    addNav.open();
+  }
+
+  // Dismiss the add pop-out with the keyboard, like the scrapbook's.
+  useEffect(() => {
+    if (!showAddDialog) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") addNav.closeViaUi();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showAddDialog, addNav]);
+
   return (
     <section
       aria-label={meta.label}
@@ -66,6 +89,21 @@ export function CategorySection({
         collapsed={collapsed}
         onToggle={onToggleCollapsed}
       />
+
+      {/* Top add button — only where adding lives (the Add & browse
+          page); the home page stays browse-only for collections. */}
+      {showAdd && (
+        <div className="mt-3">
+          <button
+            type="button"
+            onClick={openAdd}
+            className="rounded-full px-4 py-2 text-sm font-semibold text-[var(--bg)]"
+            style={{ background: meta.color }}
+          >
+            + Add to {meta.label}
+          </button>
+        </div>
+      )}
 
       {!collapsed && (
         <>
@@ -101,7 +139,18 @@ export function CategorySection({
 
           {showAdd && (
             <>
-              <AddItemForm category={category} refresh={refresh} />
+              {/* The form lives in the add pop-out; the bottom button
+                  opens it. Suggestion chips stay inline below. */}
+              <div className="mt-3">
+                <button
+                  type="button"
+                  onClick={openAdd}
+                  className="rounded-full px-4 py-2 text-sm font-semibold text-[var(--bg)]"
+                  style={{ background: meta.color }}
+                >
+                  + Add to {meta.label}
+                </button>
+              </div>
               <Suggestions
                 category={category}
                 existing={mine}
@@ -110,6 +159,20 @@ export function CategorySection({
             </>
           )}
         </>
+      )}
+
+      {showAddDialog && (
+        <DetailDialog
+          label={`Add to ${meta.label}`}
+          onClose={() => addNav.closeViaUi()}
+        >
+          <AddItemForm
+            category={category}
+            refresh={refresh}
+            onSaved={() => addNav.closeViaUi()}
+            onCancel={() => addNav.closeViaUi()}
+          />
+        </DetailDialog>
       )}
     </section>
   );
@@ -658,12 +721,20 @@ function ItemEditForm({
   );
 }
 
+/** The add-an-idea form (title, notes, season for seasonal), shown
+ * in the add pop-out — same fields and validation as the old inline
+ * form. When onSaved is given, the form calls it after saving (the
+ * pop-out closes); otherwise it just refreshes in place. */
 function AddItemForm({
   category,
   refresh,
+  onSaved,
+  onCancel,
 }: {
   category: Category;
   refresh: () => void;
+  onSaved?: () => void;
+  onCancel?: () => void;
 }) {
   const supabase = createClient();
   const meta = CATEGORY_META[category];
@@ -688,6 +759,7 @@ function AddItemForm({
       setTitle("");
       setNotes("");
       refresh();
+      onSaved?.();
     } catch {
       setError("That didn't save. Please try again.");
     } finally {
@@ -698,7 +770,7 @@ function AddItemForm({
   return (
     <form
       onSubmit={onSubmit}
-      className="mt-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3"
+      className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3"
     >
       <div className="flex flex-col gap-2 sm:flex-row">
         <input
@@ -734,6 +806,15 @@ function AddItemForm({
         >
           {pending ? "Adding…" : "Add"}
         </button>
+        {onCancel && (
+          <button
+            type="button"
+            onClick={onCancel}
+            className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm font-medium"
+          >
+            Never mind
+          </button>
+        )}
       </div>
       <input
         aria-label={`Notes for new ${meta.label} idea (optional)`}
