@@ -616,7 +616,7 @@ export function EventCard({
  * validation as the old inline form. When onSaved is given, the form
  * calls it after saving (the pop-out closes); otherwise it just
  * refreshes in place. */
-function AddEventForm({
+export function AddEventForm({
   refresh,
   onSaved,
   onCancel,

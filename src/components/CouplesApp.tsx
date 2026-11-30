@@ -64,8 +64,8 @@ import {
   useBackNavigation,
   useEdgeSwipeBack,
 } from "@/lib/back-nav";
-import { CategorySection, ItemCard } from "./items";
-import { CalendarSection, EventCard } from "./calendar";
+import { AddItemForm, CategorySection, ItemCard } from "./items";
+import { AddEventForm, CalendarSection, EventCard } from "./calendar";
 import { CravingsSection } from "./cravings";
 import { CookedSection } from "./cooked";
 import { DinnerDecisionsSection } from "./dinner";
@@ -86,6 +86,7 @@ import SproutLoader from "./sprout-loader";
 import WinterCheer from "./winter-cheer";
 import { TellYouLaterSection } from "./tell-you-later";
 import {
+  DetailDialog,
   EmptyNote,
   HOME_SECTION_LABELS,
   SectionHeader,
@@ -188,6 +189,41 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
   const inviteNav = useBackLayer("invite", inviteOpen, () =>
     setInviteOpen(false),
   );
+  // Home-page add buttons for the two hand-rolled sections (Coming up
+  // and the seasonal bucket list): each opens its add form in a
+  // pop-out, like the other sections' top buttons. Distinct back-layer
+  // keys from the Add & browse page's versions of the same forms.
+  const [showAddEvent, setShowAddEvent] = useState(false);
+  const addEventNav = useBackLayer("add-event-home", showAddEvent, () =>
+    setShowAddEvent(false),
+  );
+  const [showAddSeasonal, setShowAddSeasonal] = useState(false);
+  const addSeasonalNav = useBackLayer(
+    "add-item-seasonal-home",
+    showAddSeasonal,
+    () => setShowAddSeasonal(false),
+  );
+  // The home scrapbook tile's "+ Add a memory" button: land in the
+  // scrapbook view with the add pop-out already open.
+  const [scrapbookAddRequest, setScrapbookAddRequest] = useState(false);
+  // Dismiss the home add pop-outs with the keyboard, like the
+  // sections' own pop-outs.
+  useEffect(() => {
+    if (!showAddEvent) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") addEventNav.closeViaUi();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showAddEvent, addEventNav]);
+  useEffect(() => {
+    if (!showAddSeasonal) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") addSeasonalNav.closeViaUi();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showAddSeasonal, addSeasonalNav]);
   // Install guide: a one-time pop-up after a new user finishes
   // account setup, showing how to install the app from the browser.
   // The prompt event is captured early (see useInstallPrompt), so
@@ -1228,10 +1264,24 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
                 collapsed={isCollapsed("coming-up")}
                 onToggle={() => toggleSection("coming-up")}
               />
+              {/* Top add button — works even when the section is tucked
+                  away; the form opens in a pop-out. */}
+              <div className="mt-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAddEvent(true);
+                    addEventNav.open();
+                  }}
+                  className="rounded-full bg-[var(--teal)] px-4 py-2 text-sm font-semibold text-[var(--bg)]"
+                >
+                  + Add a plan
+                </button>
+              </div>
               {!isCollapsed("coming-up") && (
                 <>
                   {upcomingEvents.length === 0 ? (
-                    <EmptyNote text="Nothing on the calendar yet. Tap “Add new things” to put your next plan in." />
+                    <EmptyNote text="Nothing on the calendar yet. Tap “+ Add a plan” above to put your next plan in." />
                   ) : (
                     <ul className="mt-3 space-y-2">
                       {upcomingEvents.map((e) => (
@@ -1341,6 +1391,21 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
                 collapsed={isCollapsed("seasonal")}
                 onToggle={() => toggleSection("seasonal")}
               />
+              {/* Top add button — works even when the section is tucked
+                  away; the form (with the season picker) opens in a
+                  pop-out. */}
+              <div className="mt-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAddSeasonal(true);
+                    addSeasonalNav.open();
+                  }}
+                  className="rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-white"
+                >
+                  + Add to Seasonal Bucket List
+                </button>
+              </div>
               {!isCollapsed("seasonal") && (
                 <>
               <div
@@ -1402,8 +1467,8 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
                     seasonItems.length > 0
                       ? `Every ${viewSeason} wish is checked off. Nice work, everyone.`
                       : viewSeason === season
-                        ? `No ${viewSeason} wishes yet. Tap “Add new things” to dream a few up.`
-                        : `Nothing on the ${viewSeason} list yet. Tap “Add new things” to start dreaming it up.`
+                        ? `No ${viewSeason} wishes yet. Tap “+ Add to Seasonal Bucket List” above to dream a few up.`
+                        : `Nothing on the ${viewSeason} list yet. Tap “+ Add to Seasonal Bucket List” above to start dreaming it up.`
                   }
                 />
               ) : (
@@ -1420,8 +1485,9 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
             )}
 
             {/* Long-term bucket list, places, and idea collections —
-                now on the home page too, browse-only. Adding new things
-                still happens on the Add & browse page. */}
+                on the home page too, each with a single add button at
+                the top. The full add surface (bottom button,
+                suggestions) stays on the Add & browse page. */}
             {layout.isVisible("collection-longterm") && (
               <div style={{ order: layout.indexOf("collection-longterm") }}>
                 {editBar("collection-longterm")}
@@ -1429,7 +1495,7 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
               category="longterm"
               items={items}
               refresh={load}
-              showAdd={false}
+              showAdd={false} topAddOnly
               {...collapseProps("collection-longterm")}
             />
               </div>
@@ -1441,7 +1507,7 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
               category="places"
               items={items}
               refresh={load}
-              showAdd={false}
+              showAdd={false} topAddOnly
               {...collapseProps("collection-places")}
             />
               </div>
@@ -1453,7 +1519,7 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
               category="date"
               items={items}
               refresh={load}
-              showAdd={false}
+              showAdd={false} topAddOnly
               {...collapseProps("collection-date")}
             />
               </div>
@@ -1465,7 +1531,7 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
               category="dinner"
               items={items}
               refresh={load}
-              showAdd={false}
+              showAdd={false} topAddOnly
               {...collapseProps("collection-dinner")}
             />
               </div>
@@ -1477,7 +1543,7 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
               category="recipe"
               items={items}
               refresh={load}
-              showAdd={false}
+              showAdd={false} topAddOnly
               me={me}
               {...collapseProps("collection-recipe")}
             />
@@ -1506,7 +1572,7 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
               category="craft"
               items={items}
               refresh={load}
-              showAdd={false}
+              showAdd={false} topAddOnly
               {...collapseProps("collection-craft")}
             />
               </div>
@@ -1601,6 +1667,21 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
                 collapsed={isCollapsed("scrapbook")}
                 onToggle={() => toggleSection("scrapbook")}
               />
+              {/* Top add button — opens the scrapbook with the add
+                  pop-out already open. */}
+              <div className="mt-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setScrapbookAddRequest(true);
+                    setView("scrapbook");
+                    scrapbookNav.open();
+                  }}
+                  className="rounded-full bg-[var(--berry)] px-4 py-2 text-sm font-semibold text-[var(--bg)]"
+                >
+                  + Add a memory
+                </button>
+              </div>
               {!isCollapsed("scrapbook") && (
                 <>
               {memories.length > 0 ? (
@@ -1853,7 +1934,12 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
                 ← Back to what&apos;s coming up
               </button>
             </header>
-            <ScrapbookSection memories={memories} refresh={load} />
+            <ScrapbookSection
+              memories={memories}
+              refresh={load}
+              autoOpenAdd={scrapbookAddRequest}
+              onAutoOpenAddConsumed={() => setScrapbookAddRequest(false)}
+            />
             <p className="mt-10 text-center">
               <button
                 type="button"
@@ -1977,6 +2063,34 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
             }
             onClose={() => feedbackNav.closeViaUi()}
           />
+        )}
+
+        {/* Home-page add pop-outs for Coming up and the seasonal
+            bucket list (their top buttons live in those sections). */}
+        {showAddEvent && (
+          <DetailDialog
+            label="Add a plan"
+            onClose={() => addEventNav.closeViaUi()}
+          >
+            <AddEventForm
+              refresh={load}
+              onSaved={() => addEventNav.closeViaUi()}
+              onCancel={() => addEventNav.closeViaUi()}
+            />
+          </DetailDialog>
+        )}
+        {showAddSeasonal && (
+          <DetailDialog
+            label="Add to Seasonal Bucket List"
+            onClose={() => addSeasonalNav.closeViaUi()}
+          >
+            <AddItemForm
+              category="seasonal"
+              refresh={load}
+              onSaved={() => addSeasonalNav.closeViaUi()}
+              onCancel={() => addSeasonalNav.closeViaUi()}
+            />
+          </DetailDialog>
         )}
       </main>
     </div>

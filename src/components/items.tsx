@@ -23,6 +23,9 @@ export function CategorySection({
   // suggestion chips stay on the Add & browse page, which is the place
   // for adding new things.
   showAdd = true,
+  // ...except for one small add button at the top, which opens the
+  // same add pop-out. No bottom button, no suggestion chips.
+  topAddOnly = false,
   // On the home page each section can be tucked away with the little
   // arrow in its header. When these aren't given (the Add & browse
   // page), the section is always open and has no arrow.
@@ -36,6 +39,7 @@ export function CategorySection({
   items: Item[];
   refresh: () => void;
   showAdd?: boolean;
+  topAddOnly?: boolean;
   collapsed?: boolean;
   onToggleCollapsed?: () => void;
   me?: Person | null;
@@ -90,9 +94,10 @@ export function CategorySection({
         onToggle={onToggleCollapsed}
       />
 
-      {/* Top add button — only where adding lives (the Add & browse
-          page); the home page stays browse-only for collections. */}
-      {showAdd && (
+      {/* Top add button — the full add surface on the Add & browse
+          page, and a single top button on the home page when
+          topAddOnly. */}
+      {(showAdd || topAddOnly) && (
         <div className="mt-3">
           <button
             type="button"
@@ -116,7 +121,9 @@ export function CategorySection({
                   text={
                     showAdd
                       ? "Nothing here yet. Add your first idea below, or tap a suggestion."
-                      : "Nothing here yet. Tap “Add new things” to add your first idea."
+                      : topAddOnly
+                        ? "Nothing here yet. Tap the button above to add your first idea."
+                        : "Nothing here yet. Tap “Add new things” to add your first idea."
                   }
                 />
               ) : (
@@ -725,7 +732,7 @@ function ItemEditForm({
  * in the add pop-out — same fields and validation as the old inline
  * form. When onSaved is given, the form calls it after saving (the
  * pop-out closes); otherwise it just refreshes in place. */
-function AddItemForm({
+export function AddItemForm({
   category,
   refresh,
   onSaved,

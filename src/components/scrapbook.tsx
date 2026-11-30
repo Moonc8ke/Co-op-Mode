@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { addMemory, deleteMemory } from "@/lib/data";
 import { fmtFull, todayStr } from "@/lib/seasons";
@@ -53,9 +53,16 @@ function groupByMonth(memories: Memory[]): MonthGroup[] {
 export function ScrapbookSection({
   memories,
   refresh,
+  // Opened from the home scrapbook tile's "+ Add a memory" button:
+  // land here with the add pop-out already open. Consumed on mount,
+  // so opening the scrapbook normally never auto-opens it.
+  autoOpenAdd = false,
+  onAutoOpenAddConsumed,
 }: {
   memories: Memory[];
   refresh: () => void;
+  autoOpenAdd?: boolean;
+  onAutoOpenAddConsumed?: () => void;
 }) {
   const supabase = createClient();
   const [selected, setSelected] = useState<Memory | null>(null);
@@ -167,6 +174,18 @@ export function ScrapbookSection({
   );
 
   const addNav = useBackLayer("add-memory", showAdd, () => setShowAdd(false));
+
+  // Land with the add pop-out open when the home scrapbook tile asked
+  // for it (see autoOpenAdd above). The section remounts each time
+  // the scrapbook view opens, so this runs once per visit.
+  useEffect(() => {
+    if (autoOpenAdd) {
+      setShowAdd(true);
+      addNav.open();
+      onAutoOpenAddConsumed?.();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function removeSelected() {
     if (!selected) return;
@@ -297,14 +316,20 @@ export function ScrapbookSection({
         </div>
       )}
 
-      {/* Same form as the pop-out, kept at the bottom for the long
-        scroll — both go through addMemory and the once-only develop. */}
-      <MemoryAddForm
-        onSaved={(id) => {
-          markFresh(id);
-          refresh();
-        }}
-      />
+      {/* Same pop-out as the top button, for the long scroll — both go
+        through addMemory and the once-only develop. */}
+      <div className="mt-5">
+        <button
+          type="button"
+          onClick={() => {
+            setShowAdd(true);
+            addNav.open();
+          }}
+          className="rounded-full bg-[var(--berry)] px-4 py-2 text-sm font-semibold text-[var(--bg)]"
+        >
+          + Add a memory
+        </button>
+      </div>
 
       {showAdd && (
         <DetailDialog label="Add a memory" onClose={() => addNav.closeViaUi()}>
@@ -381,10 +406,10 @@ export function ScrapbookSection({
   );
 }
 
-/** The new-memory form (photo, caption, date), shared by the bottom
- * of the scrapbook and the add pop-out, so both go through the same
- * addMemory flow. onSaved gets the new memory's id, so the caller
- * can mark it fresh for the once-only develop animation. */
+/** The new-memory form (photo, caption, date), shown in the add
+ * pop-out — the only place it appears now that the bottom of the
+ * scrapbook is a button too. onSaved gets the new memory's id, so the
+ * caller can mark it fresh for the once-only develop animation. */
 function MemoryAddForm({
   onSaved,
   onCancel,
@@ -394,7 +419,6 @@ function MemoryAddForm({
 }) {
   const supabase = createClient();
   const fileRef = useRef<HTMLInputElement>(null);
-  const dateId = useId();
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [caption, setCaption] = useState("");
@@ -488,13 +512,13 @@ function MemoryAddForm({
           />
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <label
-              htmlFor={dateId}
+              htmlFor="memory-date"
               className="text-sm text-[var(--dim)]"
             >
               Date it happened
             </label>
             <input
-              id={dateId}
+              id="memory-date"
               type="date"
               aria-label="Date this memory happened"
               value={date}
