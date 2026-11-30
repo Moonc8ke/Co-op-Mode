@@ -1365,6 +1365,63 @@ export async function deleteMemory(
   if (error) throw error;
 }
 
+/* ---------------- Seen scrapbook photos (migration 0020) ---------------- */
+
+/** The memory ids the signed-in user has already seen fade in, or
+ * null when the seen table is not there yet (migration 0020 not
+ * run), the user is not signed in, or the lookup failed. Null is
+ * the fallback signal: the scrapbook then plays the develop
+ * animation for locally fresh photos only, exactly as it did before
+ * the table existed. Never throws, so it can sit inside CouplesApp's
+ * Promise.all load without taking the whole page down with it. */
+export async function listSeenMemoryIds(
+  supabase: SupabaseClient,
+): Promise<ReadonlySet<number> | null> {
+  try {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return null;
+    const { data, error } = await supabase
+      .from("memory_views")
+      .select("memory_id")
+      .eq("user_id", user.id);
+    if (error) return null;
+    return new Set((data ?? []).map((row) => row.memory_id as number));
+  } catch {
+    return null;
+  }
+}
+
+/** Records memory ids as seen by the signed-in user. Best-effort:
+ * re-marking is harmless (the unique (memory_id, user_id) pair
+ * makes the upsert a no-op), and a missing table (migration 0020
+ * not run yet) or any other failure is swallowed — a photo's
+ * "seen" state is a nicety, never something that should surface an
+ * error. A photo left unrecorded simply fades again next load. */
+export async function markMemoriesSeen(
+  supabase: SupabaseClient,
+  memoryIds: number[],
+): Promise<void> {
+  try {
+    if (memoryIds.length === 0) return;
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return;
+    const rows = memoryIds.map((memory_id) => ({
+      memory_id,
+      user_id: user.id,
+    }));
+    const { error } = await supabase
+      .from("memory_views")
+      .upsert(rows, { onConflict: "memory_id,user_id", ignoreDuplicates: true });
+    if (error) throw error;
+  } catch {
+    // Best-effort only; see above.
+  }
+}
+
 /* ---------------- Feedback (migration 0017) ---------------- */
 
 /** Sends one piece of feedback: something the user liked, a feature

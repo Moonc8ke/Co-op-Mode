@@ -25,6 +25,7 @@ import {
   listGroceryItems,
   listItems,
   listMemories,
+  listSeenMemoryIds,
   listTellYouLater,
   regenerateInviteCode,
   setFeedbackResolved,
@@ -161,6 +162,14 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
   const [cravings, setCravings] = useState<Craving[]>([]);
   const [tellYouLater, setTellYouLater] = useState<TellYouLater[]>([]);
   const [memories, setMemories] = useState<Memory[]>([]);
+  // The scrapbook photos the signed-in user has already seen fade
+  // in (migration 0020). Null means the seen table is not there yet
+  // or the lookup failed — the scrapbook then falls back to the
+  // local fresh-only fade, exactly as before. Loaded with the
+  // memories so the develop class is decided in the same render
+  // pass, with no flash of un-animated photos.
+  const [seenMemoryIds, setSeenMemoryIds] =
+    useState<ReadonlySet<number> | null>(null);
   const [groceryItems, setGroceryItems] = useState<GroceryItem[]>([]);
   const [cookedDishes, setCookedDishes] = useState<CookedDish[]>([]);
   const [dishRatings, setDishRatings] = useState<DishRating[]>([]);
@@ -314,6 +323,7 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
         cravingsData,
         tellYouLaterData,
         memoriesData,
+        seenMemoryIdsData,
         groceryData,
         cookedData,
         ratingsData,
@@ -324,6 +334,9 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
         listCravings(supabase),
         listTellYouLater(supabase),
         listMemories(supabase),
+        // Never throws (it returns null when the seen table is not
+        // there yet), so it cannot fail the whole Promise.all load.
+        listSeenMemoryIds(supabase),
         listGroceryItems(supabase),
         listCookedDishes(supabase),
         listDishRatings(supabase),
@@ -334,6 +347,7 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
       setCravings(cravingsData);
       setTellYouLater(tellYouLaterData);
       setMemories(memoriesData);
+      setSeenMemoryIds(seenMemoryIdsData);
       setGroceryItems(groceryData);
       setCookedDishes(cookedData);
       setDishRatings(ratingsData);
@@ -1936,6 +1950,7 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
             </header>
             <ScrapbookSection
               memories={memories}
+              seenMemoryIds={seenMemoryIds}
               refresh={load}
               autoOpenAdd={scrapbookAddRequest}
               onAutoOpenAddConsumed={() => setScrapbookAddRequest(false)}

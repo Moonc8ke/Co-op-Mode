@@ -139,7 +139,7 @@
   100% { opacity: 1; filter: none; transform: scale(1); }
 }
 .photo-develop {
-  animation: photo-develop 1.9s ease-out both;
+  animation: photo-develop 2.5s ease-out both;
 }
 
 /* December touch: gentle snowfall and a few twinkling lights, winter

@@ -1,8 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import { createClient } from "@/lib/supabase/client";
-import { addMemory, deleteMemory } from "@/lib/data";
+import { addMemory, deleteMemory, markMemoriesSeen } from "@/lib/data";
 import { fmtFull, todayStr } from "@/lib/seasons";
 import type { Memory } from "@/lib/types";
 import { DetailDialog, EmptyNote, SectionHeader, sectionPanelStyle } from "./shared";
@@ -52,6 +59,12 @@ function groupByMonth(memories: Memory[]): MonthGroup[] {
 
 export function ScrapbookSection({
   memories,
+  // The photos the signed-in user has already seen fade in (from
+  // the memory_views table, migration 0020), loaded with the
+  // memories. Null means the seen table is not there yet or the
+  // lookup failed — the scrapbook then falls back to the local
+  // fresh-only fade, exactly as before.
+  seenMemoryIds,
   refresh,
   // Opened from the home scrapbook tile's "+ Add a memory" button:
   // land here with the add pop-out already open. Consumed on mount,
@@ -60,6 +73,7 @@ export function ScrapbookSection({
   onAutoOpenAddConsumed,
 }: {
   memories: Memory[];
+  seenMemoryIds: ReadonlySet<number> | null;
   refresh: () => void;
   autoOpenAdd?: boolean;
   onAutoOpenAddConsumed?: () => void;
@@ -71,14 +85,25 @@ export function ScrapbookSection({
   // like the enlarged viewer.
   const [showAdd, setShowAdd] = useState(false);
 
-  // Once-only "polaroid developing" fade-in for a newly added photo.
-  // The id of the photo just saved is kept in state and in
-  // localStorage (so a remount before the animation finishes still
-  // catches it). Each id is consumed after its animation plays — on
-  // animation end, or a 2.5s timeout as a backstop — so opening a
-  // month, scrolling, or reloading never replays it.
+  // Once-only "polaroid developing" fade-in. A photo develops when
+  // it is new to the signed-in user: either it was just added (the
+  // local fresh path — the id of the photo just saved is kept in
+  // state and in localStorage, so a remount before the animation
+  // finishes still catches it) or it has no seen row for this user
+  // yet (the memory_views table, migration 0020 — so a photo
+  // Juliette added develops for Andrew the first time he opens the
+  // scrapbook, and never again). Each id is settled after its
+  // animation plays — on animation end, or a 3.1s timeout as a
+  // backstop — so opening a month, scrolling, or reloading never
+  // replays it.
   const NEW_MEMORIES_KEY = "couples-app-new-memories";
   const [freshIds, setFreshIds] = useState<ReadonlySet<number>>(new Set());
+  // Photos settled in this session whose seen rows have not been
+  // re-read yet: they must not re-develop before the next load
+  // brings the fresh seen set down.
+  const [seenLocally, setSeenLocally] = useState<ReadonlySet<number>>(
+    new Set(),
+  );
 
   // Consume any ids left over from an add that happened before a
   // remount, then forget them so a later reload can't replay them.
@@ -100,23 +125,25 @@ export function ScrapbookSection({
     }
   }, []);
 
-  // Backstop: whatever is still marked fresh 2.5s after it arrived is
-  // cleared, so a missed animation end can't leave a stale id behind
-  // (e.g. under reduced motion, where the animation never runs).
-  // The timeout is the 1.9s develop animation plus a margin, so it
-  // can never fire before the animation ends.
-  useEffect(() => {
-    if (freshIds.size === 0) return;
-    const t = window.setTimeout(() => {
-      setFreshIds(new Set());
-      try {
-        window.localStorage.removeItem(NEW_MEMORIES_KEY);
-      } catch {
-        // ignore
+  // The photos currently playing the develop animation: locally
+  // fresh ones, plus ones this user has not seen yet. When the seen
+  // table is unavailable (seenMemoryIds is null until migration
+  // 0020 has run), only the fresh ones develop.
+  const animatingIds = useMemo(() => {
+    const ids = new Set<number>();
+    for (const m of memories) {
+      if (freshIds.has(m.id)) {
+        ids.add(m.id);
+      } else if (
+        seenMemoryIds !== null &&
+        !seenMemoryIds.has(m.id) &&
+        !seenLocally.has(m.id)
+      ) {
+        ids.add(m.id);
       }
-    }, 2500);
-    return () => window.clearTimeout(t);
-  }, [freshIds]);
+    }
+    return ids;
+  }, [memories, freshIds, seenMemoryIds, seenLocally]);
 
   function markFresh(id: number) {
     setFreshIds((prev) => new Set(prev).add(id));
@@ -166,6 +193,49 @@ export function ScrapbookSection({
       // ignore
     }
   }
+
+  // A photo has finished developing (animation end, or the backstop
+  // below): it counts as seen for this user now, on this device and
+  // every other one. The adder's own photo is not marked at add
+  // time — it develops once through the fresh path, then lands here
+  // like any other. The DB write is best-effort (a missing table
+  // swallows the error), and the local set covers this session
+  // until the next load re-reads the seen rows.
+  const settleDeveloped = useCallback(
+    (id: number) => {
+      clearFresh(id);
+      setSeenLocally((prev) => {
+        if (prev.has(id)) return prev;
+        const next = new Set(prev);
+        next.add(id);
+        return next;
+      });
+      void markMemoriesSeen(supabase, [id]);
+    },
+    [supabase],
+  );
+
+  // The backstop reads the latest settle through a ref, so the
+  // timeout below never resets just because the client identity
+  // changed on a re-render.
+  const settleRef = useRef(settleDeveloped);
+  useEffect(() => {
+    settleRef.current = settleDeveloped;
+  });
+
+  // Backstop: whatever is still developing 3.1s after it started is
+  // settled, so a missed animation end can't leave a photo
+  // re-developing forever (e.g. under reduced motion, where the
+  // animation never runs). The timeout is the 2.5s develop animation
+  // plus a margin, so it can never fire before the animation ends.
+  useEffect(() => {
+    if (animatingIds.size === 0) return;
+    const ids = [...animatingIds];
+    const t = window.setTimeout(() => {
+      for (const id of ids) settleRef.current(id);
+    }, 3100);
+    return () => window.clearTimeout(t);
+  }, [animatingIds]);
 
   // Back navigation: the enlarged memory is a back step (see
   // src/lib/back-nav.ts).
@@ -280,9 +350,9 @@ export function ScrapbookSection({
                     }}
                     onAnimationEnd={(e) => {
                       if (e.animationName === "photo-develop")
-                        clearFresh(m.id);
+                        settleDeveloped(m.id);
                     }}
-                    className={`tape card-lift relative bg-white p-2 pb-3 text-left shadow-md transition-transform ${rotations[idx % rotations.length] ?? ""}${freshIds.has(m.id) ? " photo-develop" : ""}`}
+                    className={`tape card-lift relative bg-white p-2 pb-3 text-left shadow-md transition-transform ${rotations[idx % rotations.length] ?? ""}${animatingIds.has(m.id) ? " photo-develop" : ""}`}
                   >
                     {m.image_url ? (
                       <img
