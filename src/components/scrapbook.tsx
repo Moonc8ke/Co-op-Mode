@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { addMemory, deleteMemory } from "@/lib/data";
 import { fmtFull, todayStr } from "@/lib/seasons";
 import type { Memory } from "@/lib/types";
-import { EmptyNote, SectionHeader, sectionPanelStyle } from "./shared";
+import { DetailDialog, EmptyNote, SectionHeader, sectionPanelStyle } from "./shared";
 import { useBackLayer } from "@/lib/back-nav";
 
 const ROTATIONS = ["-rotate-2", "rotate-1", "-rotate-1", "rotate-2", "rotate-0"];
@@ -58,15 +58,11 @@ export function ScrapbookSection({
   refresh: () => void;
 }) {
   const supabase = createClient();
-  const fileRef = useRef<HTMLInputElement>(null);
-  const [file, setFile] = useState<File | null>(null);
-  const [preview, setPreview] = useState<string | null>(null);
-  const [caption, setCaption] = useState("");
-  const [date, setDate] = useState(todayStr());
   const [selected, setSelected] = useState<Memory | null>(null);
-  const [formError, setFormError] = useState("");
-  const [pending, setPending] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  // The add-a-memory pop-out (see MemoryAddForm below), a back step
+  // like the enlarged viewer.
+  const [showAdd, setShowAdd] = useState(false);
 
   // Once-only "polaroid developing" fade-in for a newly added photo.
   // The id of the photo just saved is kept in state and in
@@ -168,47 +164,7 @@ export function ScrapbookSection({
     setSelected(null),
   );
 
-  async function onSubmit(e: FormEvent) {
-    e.preventDefault();
-    if (!file) {
-      setFormError("Choose a photo first.");
-      return;
-    }
-    if (!date) {
-      setFormError("Pick the date this memory happened.");
-      return;
-    }
-    if (pending) return;
-    setPending(true);
-    setFormError("");
-    try {
-      const id = await addMemory(supabase, {
-        caption: caption.trim(),
-        memory_date: date,
-        file,
-      });
-      markFresh(id);
-      setFile(null);
-      setPreview(null);
-      setCaption("");
-      refresh();
-    } catch (err) {
-      setFormError(
-        err instanceof Error
-          ? err.message
-          : "That photo didn't save. Please try again.",
-      );
-    } finally {
-      setPending(false);
-    }
-  }
-
-  function onPick(f: File | null) {
-    setFormError("");
-    if (preview) URL.revokeObjectURL(preview);
-    setFile(f);
-    setPreview(f ? URL.createObjectURL(f) : null);
-  }
+  const addNav = useBackLayer("add-memory", showAdd, () => setShowAdd(false));
 
   async function removeSelected() {
     if (!selected) return;
@@ -232,6 +188,16 @@ export function ScrapbookSection({
     return () => window.removeEventListener("keydown", onKey);
   }, [selected, viewerNav]);
 
+  // Same keyboard dismissal for the add pop-out.
+  useEffect(() => {
+    if (!showAdd) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") addNav.closeViaUi();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showAdd, addNav]);
+
   const rotations = useMemo(() => ROTATIONS, []);
   const monthGroups = useMemo(() => groupByMonth(memories), [memories]);
 
@@ -252,6 +218,19 @@ export function ScrapbookSection({
             : undefined
         }
       />
+
+      <div className="mt-3">
+        <button
+          type="button"
+          onClick={() => {
+            setShowAdd(true);
+            addNav.open();
+          }}
+          className="rounded-full bg-[var(--berry)] px-4 py-2 text-sm font-semibold text-[var(--bg)]"
+        >
+          + Add a memory
+        </button>
+      </div>
 
       {memories.length === 0 ? (
         <EmptyNote text="No memories pasted in yet. Add your first photo below — a hike, a dinner, an ordinary Tuesday that felt good." />
@@ -316,81 +295,27 @@ export function ScrapbookSection({
         </div>
       )}
 
-      <form
-        onSubmit={onSubmit}
-        className="mt-5 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3"
-      >
-        <p className="text-sm font-semibold">Paste in a new memory</p>
-        <div className="mt-2 flex flex-col gap-3 sm:flex-row">
-          <div className="shrink-0">
-            {preview ? (
-              <img
-                src={preview}
-                alt="Photo you picked for this memory"
-                className="h-28 w-28 rounded-lg object-cover"
-              />
-            ) : (
-              <div className="flex h-28 w-28 items-center justify-center rounded-lg border border-dashed border-[var(--border)] bg-[var(--bg)] text-3xl">
-                🖼️
-              </div>
-            )}
-            <input
-              ref={fileRef}
-              type="file"
-              accept="image/*"
-              aria-label="Choose a photo for this memory"
-              className="hidden"
-              onChange={(e) => onPick(e.target.files?.[0] ?? null)}
-            />
-            <button
-              type="button"
-              onClick={() => fileRef.current?.click()}
-              className="mt-2 w-28 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-sm font-medium"
-            >
-              {file ? "Change photo" : "Choose photo"}
-            </button>
-          </div>
-          <div className="min-w-0 flex-1">
-            <input
-              aria-label="Caption for this memory"
-              value={caption}
-              onChange={(e) => setCaption(e.target.value)}
-              placeholder="Caption — what made this day worth keeping?"
-              className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-base"
-            />
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <label
-                htmlFor="memory-date"
-                className="text-sm text-[var(--dim)]"
-              >
-                Date it happened
-              </label>
-              <input
-                id="memory-date"
-                type="date"
-                aria-label="Date this memory happened"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-                className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-base"
-              />
-              <button
-                type="submit"
-                disabled={!file || pending}
-                className="rounded-full bg-[var(--berry)] px-4 py-2 text-sm font-semibold text-[var(--bg)] disabled:opacity-40"
-              >
-                {pending ? "Pasting in…" : "Add to scrapbook"}
-              </button>
-            </div>
-            <p className="mt-1.5 text-xs text-[var(--dim)]">
-              Big phone photos are shrunk a little so they save fast. JPG and
-              PNG work best.
-            </p>
-          </div>
-        </div>
-        {formError && (
-          <p className="mt-2 text-sm text-[var(--rose)]">{formError}</p>
-        )}
-      </form>
+      {/* Same form as the pop-out, kept at the bottom for the long
+        scroll — both go through addMemory and the once-only develop. */}
+      <MemoryAddForm
+        onSaved={(id) => {
+          markFresh(id);
+          refresh();
+        }}
+      />
+
+      {showAdd && (
+        <DetailDialog label="Add a memory" onClose={() => addNav.closeViaUi()}>
+          <MemoryAddForm
+            onSaved={(id) => {
+              markFresh(id);
+              refresh();
+              addNav.closeViaUi();
+            }}
+            onCancel={() => addNav.closeViaUi()}
+          />
+        </DetailDialog>
+      )}
 
       {selected && (
         <div
@@ -451,5 +376,155 @@ export function ScrapbookSection({
         </div>
       )}
     </section>
+  );
+}
+
+/** The new-memory form (photo, caption, date), shared by the bottom
+ * of the scrapbook and the add pop-out, so both go through the same
+ * addMemory flow. onSaved gets the new memory's id, so the caller
+ * can mark it fresh for the once-only develop animation. */
+function MemoryAddForm({
+  onSaved,
+  onCancel,
+}: {
+  onSaved: (id: number) => void;
+  onCancel?: () => void;
+}) {
+  const supabase = createClient();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const dateId = useId();
+  const [file, setFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
+  const [caption, setCaption] = useState("");
+  const [date, setDate] = useState(todayStr());
+  const [formError, setFormError] = useState("");
+  const [pending, setPending] = useState(false);
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!file) {
+      setFormError("Choose a photo first.");
+      return;
+    }
+    if (!date) {
+      setFormError("Pick the date this memory happened.");
+      return;
+    }
+    if (pending) return;
+    setPending(true);
+    setFormError("");
+    try {
+      const id = await addMemory(supabase, {
+        caption: caption.trim(),
+        memory_date: date,
+        file,
+      });
+      setFile(null);
+      setPreview(null);
+      setCaption("");
+      onSaved(id);
+    } catch (err) {
+      setFormError(
+        err instanceof Error
+          ? err.message
+          : "That photo didn't save. Please try again.",
+      );
+    } finally {
+      setPending(false);
+    }
+  }
+
+  function onPick(f: File | null) {
+    setFormError("");
+    if (preview) URL.revokeObjectURL(preview);
+    setFile(f);
+    setPreview(f ? URL.createObjectURL(f) : null);
+  }
+
+  return (
+    <form
+      onSubmit={onSubmit}
+      className="mt-5 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3"
+    >
+      <p className="text-sm font-semibold">Paste in a new memory</p>
+      <div className="mt-2 flex flex-col gap-3 sm:flex-row">
+        <div className="shrink-0">
+          {preview ? (
+            <img
+              src={preview}
+              alt="Photo you picked for this memory"
+              className="h-28 w-28 rounded-lg object-cover"
+            />
+          ) : (
+            <div className="flex h-28 w-28 items-center justify-center rounded-lg border border-dashed border-[var(--border)] bg-[var(--bg)] text-3xl">
+              🖼️
+            </div>
+          )}
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/*"
+            aria-label="Choose a photo for this memory"
+            className="hidden"
+            onChange={(e) => onPick(e.target.files?.[0] ?? null)}
+          />
+          <button
+            type="button"
+            onClick={() => fileRef.current?.click()}
+            className="mt-2 w-28 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-sm font-medium"
+          >
+            {file ? "Change photo" : "Choose photo"}
+          </button>
+        </div>
+        <div className="min-w-0 flex-1">
+          <input
+            aria-label="Caption for this memory"
+            value={caption}
+            onChange={(e) => setCaption(e.target.value)}
+            placeholder="Caption — what made this day worth keeping?"
+            className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-base"
+          />
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <label
+              htmlFor={dateId}
+              className="text-sm text-[var(--dim)]"
+            >
+              Date it happened
+            </label>
+            <input
+              id={dateId}
+              type="date"
+              aria-label="Date this memory happened"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-base"
+            />
+            <button
+              type="submit"
+              disabled={!file || pending}
+              className="rounded-full bg-[var(--berry)] px-4 py-2 text-sm font-semibold text-[var(--bg)] disabled:opacity-40"
+            >
+              {pending ? "Pasting in…" : "Add to scrapbook"}
+            </button>
+            {onCancel && (
+              <button
+                type="button"
+                onClick={onCancel}
+                className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm font-medium"
+              >
+                Never mind
+              </button>
+            )}
+          </div>
+          <p className="mt-1.5 text-xs text-[var(--dim)]">
+            Big phone photos are shrunk a little so they save fast. JPG and
+            PNG work best.
+          </p>
+        </div>
+      </div>
+      {formError && (
+        <p className="mt-2 text-sm text-[var(--rose)]">{formError}</p>
+      )}
+    </form>
   );
 }

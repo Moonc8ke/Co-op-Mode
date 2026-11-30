@@ -600,6 +600,28 @@ export async function setItemStatus(
   if (error) throw error;
 }
 
+/** Edits a bucket-list item's title and notes, and — for seasonal
+ * items — which season it belongs to, so a fall idea can move to
+ * winter. Status and done_at are untouched, so editing never
+ * un-does a checked-off item, and edits are silent: the push
+ * function never notifies for item changes. No migration needed —
+ * the season column has existed since migration 0001. */
+export async function updateItem(
+  supabase: SupabaseClient,
+  id: number,
+  args: { title: string; notes?: string; season?: Season | null },
+): Promise<void> {
+  const { error } = await supabase
+    .from("items")
+    .update({
+      title: args.title.trim(),
+      notes: (args.notes ?? "").trim(),
+      ...(args.season !== undefined ? { season: args.season } : {}),
+    })
+    .eq("id", id);
+  if (error) throw error;
+}
+
 export async function deleteItem(
   supabase: SupabaseClient,
   id: number,

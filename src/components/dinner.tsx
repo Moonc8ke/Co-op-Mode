@@ -798,6 +798,12 @@ function DinnerProposalCard({
   // act as them. (It used to be "the other partner"; a space can hold
   // any number of people now.)
   const responder = me ?? "You";
+  // The person who suggested a dinner can't answer it themselves —
+  // the reply is for everyone else. A counter is a new row suggested
+  // by someone else, so the original suggester can answer that one.
+  // Names are unique within a space (migration 0010), so comparing
+  // the signed-in name to the row's suggester is the identity check.
+  const isSuggester = me !== null && me === proposal.suggested_by;
   const counterOf =
     proposal.counter_of_id != null
       ? (allProposals.find((p) => p.id === proposal.counter_of_id) ?? null)
@@ -944,7 +950,53 @@ function DinnerProposalCard({
           onDone={() => setEditing(false)}
         />
       )}
-      {isPending && !editing && (
+      {isPending && !editing && isSuggester && (
+        <div className="mt-3 border-t border-[var(--border)] pt-3">
+          <p className="text-sm text-[var(--dim)]">
+            You suggested this — waiting for everyone else to weigh in.
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button
+              type="button"
+              aria-label={`Edit suggestion ${proposal.title}`}
+              onClick={() => setEditing(true)}
+              className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm font-medium"
+            >
+              ✎ Edit
+            </button>
+            {confirmingDelete ? (
+              <span className="flex gap-1">
+                <button
+                  type="button"
+                  aria-label={`Confirm delete suggestion ${proposal.title}`}
+                  onClick={() => void remove()}
+                  className="rounded-full bg-[var(--rose)] px-3 py-2 text-sm font-semibold text-white"
+                >
+                  Delete
+                </button>
+                <button
+                  type="button"
+                  aria-label="Cancel delete suggestion"
+                  onClick={() => setConfirmingDelete(false)}
+                  className="rounded-full border border-[var(--border)] px-3 py-2 text-sm"
+                >
+                  Keep
+                </button>
+              </span>
+            ) : (
+              <button
+                type="button"
+                aria-label={`Delete suggestion ${proposal.title}`}
+                onClick={() => setConfirmingDelete(true)}
+                className="rounded-full px-2 py-2 text-sm text-[var(--dim)]"
+              >
+                ✕
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      {isPending && !editing && !isSuggester && (
         <div className="mt-3 border-t border-[var(--border)] pt-3">
           <p className="text-sm font-medium">
             {responder}, what do you think?

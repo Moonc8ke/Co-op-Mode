@@ -7,6 +7,7 @@ import {
   addItem,
   deleteItem,
   setItemStatus,
+  updateItem,
 } from "@/lib/data";
 import { CATEGORY_META, SEASONAL_SUGGESTIONS, SUGGESTIONS } from "@/lib/suggestions";
 import { fmtFull, SEASONS, seasonFor, SEASON_EMOJI, todayStr } from "@/lib/seasons";
@@ -196,6 +197,7 @@ export function ItemCard({
   const meta = CATEGORY_META[item.category];
   const [confirming, setConfirming] = useState(false);
   const [showDetail, setShowDetail] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const isDone = item.status === "done";
 
@@ -229,9 +231,12 @@ export function ItemCard({
   }
 
   // Back navigation: the detail is a back step (see src/lib/back-nav.ts).
-  const detailNav = useBackLayer("item-detail", showDetail, () =>
-    setShowDetail(false),
-  );
+  // Closing the detail also leaves edit mode, so the next open shows
+  // the details, not a stale edit form.
+  const detailNav = useBackLayer("item-detail", showDetail, () => {
+    setShowDetail(false);
+    setEditing(false);
+  });
 
   useEffect(() => {
     if (!showDetail) return;
@@ -313,6 +318,18 @@ export function ItemCard({
             Tap for details →
           </span>
         </button>
+        <button
+          type="button"
+          aria-label={`Edit “${item.title}”`}
+          onClick={() => {
+            setEditing(true);
+            setShowDetail(true);
+            detailNav.open();
+          }}
+          className="shrink-0 rounded-full px-2 py-1.5 text-[var(--dim)]"
+        >
+          ✎
+        </button>
         {confirming ? (
           <span className="flex shrink-0 gap-1">
             <button
@@ -346,9 +363,17 @@ export function ItemCard({
 
       {showDetail && (
         <DetailDialog
-          label={`Details for ${item.title}`}
+          label={editing ? `Edit ${item.title}` : `Details for ${item.title}`}
           onClose={() => detailNav.closeViaUi()}
         >
+          {editing ? (
+            <ItemEditForm
+              item={item}
+              refresh={refresh}
+              onDone={() => setEditing(false)}
+            />
+          ) : (
+          <>
           <div className="flex items-start gap-3">
             <span
               aria-hidden
@@ -520,9 +545,116 @@ export function ItemCard({
               </button>
             )}
           </div>
+          </>
+          )}
         </DetailDialog>
       )}
     </>
+  );
+}
+
+/** Edit a bucket-list item: title, notes, and — for seasonal items —
+ * which season it belongs to, so a fall idea can move to winter.
+ * Saving keeps the item's status and done_at untouched, and stays
+ * silent (no push notification for item edits). */
+function ItemEditForm({
+  item,
+  refresh,
+  onDone,
+}: {
+  item: Item;
+  refresh: () => void;
+  onDone: () => void;
+}) {
+  const supabase = createClient();
+  const meta = CATEGORY_META[item.category];
+  const [title, setTitle] = useState(item.title);
+  const [notes, setNotes] = useState(item.notes ?? "");
+  const [season, setSeason] = useState<Season>(
+    item.season ?? seasonFor(new Date()),
+  );
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function onSave(e: FormEvent) {
+    e.preventDefault();
+    if (!title.trim() || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await updateItem(supabase, item.id, {
+        title: title.trim(),
+        notes: notes.trim(),
+        ...(item.category === "seasonal" ? { season } : {}),
+      });
+      refresh();
+      onDone();
+    } catch {
+      setError("That edit didn't save. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={onSave}>
+      <p className="text-sm font-semibold">Edit this one</p>
+      <input
+        aria-label="Title"
+        value={title}
+        onChange={(e) => setTitle(e.target.value)}
+        autoFocus
+        className="mt-2 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-base"
+      />
+      <input
+        aria-label="Notes (optional)"
+        value={notes}
+        onChange={(e) => setNotes(e.target.value)}
+        placeholder="Notes (optional)"
+        className="mt-2 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+      />
+      {item.category === "seasonal" && (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <label htmlFor="item-season" className="text-sm text-[var(--dim)]">
+            Season
+          </label>
+          <select
+            id="item-season"
+            aria-label="Season for this idea"
+            value={season}
+            onChange={(e) => setSeason(e.target.value as Season)}
+            className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-base"
+          >
+            {SEASONS.map((s) => (
+              <option key={s} value={s}>
+                {SEASON_EMOJI[s]} {s}
+              </option>
+            ))}
+          </select>
+          <span className="text-xs text-[var(--dim)]">
+            Move it to another season when plans change.
+          </span>
+        </div>
+      )}
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button
+          type="submit"
+          disabled={!title.trim() || busy}
+          className="rounded-full px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
+          style={{ background: meta.color }}
+        >
+          {busy ? "Saving…" : "Save changes"}
+        </button>
+        <button
+          type="button"
+          onClick={onDone}
+          className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm font-medium"
+        >
+          Cancel
+        </button>
+      </div>
+      {error && <p className="mt-2 text-sm text-[var(--rose)]">{error}</p>}
+    </form>
   );
 }
 
