@@ -81,6 +81,33 @@ export function CategorySection({
     return () => window.removeEventListener("keydown", onKey);
   }, [showAddDialog, addNav]);
 
+  // The done pop-out: tapping the "N/M done" pill in the header opens
+  // a pop-out listing this section's completed items, so a checked-off
+  // item can be viewed (and moved back to ideas) without digging
+  // through the inline list. Same back/Escape/backdrop behavior as
+  // the add pop-out. The pill only opens it when there is at least
+  // one done item; an empty pop-out would be pointless.
+  const [showDoneDialog, setShowDoneDialog] = useState(false);
+  const doneNav = useBackLayer(
+    `done-items-${category}`,
+    showDoneDialog,
+    () => setShowDoneDialog(false),
+  );
+
+  function openDone() {
+    setShowDoneDialog(true);
+    doneNav.open();
+  }
+
+  useEffect(() => {
+    if (!showDoneDialog) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") doneNav.closeViaUi();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showDoneDialog, doneNav]);
+
   return (
     <section
       aria-label={meta.label}
@@ -99,6 +126,7 @@ export function CategorySection({
         pill={
           mine.length > 0 ? `${done.length}/${mine.length} done` : undefined
         }
+        onPillClick={done.length > 0 ? openDone : undefined}
         collapsed={collapsed}
         onToggle={onToggleCollapsed}
       />
@@ -197,6 +225,40 @@ export function CategorySection({
             onSaved={() => addNav.closeViaUi()}
             onCancel={() => addNav.closeViaUi()}
           />
+        </DetailDialog>
+      )}
+
+      {showDoneDialog && (
+        <DetailDialog
+          label={`Done: ${meta.label}`}
+          onClose={() => doneNav.closeViaUi()}
+        >
+          <p className="text-sm text-[var(--dim)]">
+            {done.length} checked off — tap one to see its details, or
+            move it back to ideas.
+          </p>
+          <ul className="mt-3 space-y-2">
+            {done.map((i) => (
+              <ItemCard
+                key={i.id}
+                item={i}
+                refresh={refresh}
+                me={me}
+                placeRatings={placeRatings}
+                onNeedIdentity={onNeedIdentity}
+              />
+            ))}
+          </ul>
+          <div className="mt-4">
+            <button
+              type="button"
+              onClick={() => doneNav.closeViaUi()}
+              className="rounded-full px-5 py-2.5 text-sm font-semibold text-white"
+              style={{ background: meta.color }}
+            >
+              Close
+            </button>
+          </div>
         </DetailDialog>
       )}
     </section>

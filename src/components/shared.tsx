@@ -228,6 +228,11 @@ export function SectionHeader({
   blurb,
   color,
   pill,
+  // When given, the count pill becomes a button that opens something
+  // (e.g. a pop-out listing the done items). The click stops
+  // propagation so it does NOT also toggle the section collapse —
+  // the header itself toggles when onToggle is set.
+  onPillClick,
   // When onToggle is given, the header gets a little chevron that tucks
   // the section's contents away (down arrow) or brings them back (up
   // arrow). Tapping the header does the same. No words, just the arrow;
@@ -240,6 +245,7 @@ export function SectionHeader({
   blurb: string;
   color: string;
   pill?: string;
+  onPillClick?: () => void;
   collapsed?: boolean;
   onToggle?: () => void;
 }) {
@@ -261,14 +267,28 @@ export function SectionHeader({
         </h2>
         <p className="mt-0.5 text-sm text-[var(--dim)]">{blurb}</p>
       </div>
-      {pill && (
-        <span
-          className="mt-1 shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold"
-          style={{ background: color, color: "var(--bg)" }}
-        >
-          {pill}
-        </span>
-      )}
+      {pill &&
+        (onPillClick ? (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onPillClick();
+            }}
+            aria-label={`View done ${label}`}
+            className="mt-1 shrink-0 cursor-pointer rounded-full px-2.5 py-1 text-xs font-semibold"
+            style={{ background: color, color: "var(--bg)" }}
+          >
+            {pill}
+          </button>
+        ) : (
+          <span
+            className="mt-1 shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold"
+            style={{ background: color, color: "var(--bg)" }}
+          >
+            {pill}
+          </span>
+        ))}
       {onToggle && (
         <button
           type="button"
