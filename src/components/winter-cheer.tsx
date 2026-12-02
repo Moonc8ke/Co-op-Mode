@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import type { CSSProperties } from "react";
 import { seasonFor } from "@/lib/seasons";
 
@@ -7,10 +8,14 @@ import { seasonFor } from "@/lib/seasons";
  * the home page, winter only. The app's season is calendar-month
  * based (seasonFor in lib/seasons), so winter starts Dec 1 and runs
  * through Feb — the overlay simply isn't there the rest of the year.
- * CSS-only flakes (small pixel squares, Stardew style) and dots, in a
- * fixed overlay that never takes taps (pointer-events: none) and sits
- * under the dialogs (z-30 vs their z-50). Under reduced motion the
- * whole overlay is hidden by globals.css. */
+ * The snow is a short hello, not a permanent storm: it fades out
+ * about 15 seconds after the page opens, so it never distracts from
+ * using the app. The lights keep twinkling. Coming back to home
+ * starts a fresh 15 seconds of snow. CSS-only flakes (small pixel
+ * squares, Stardew style) and dots, in a fixed overlay that never
+ * takes taps (pointer-events: none) and sits under the dialogs
+ * (z-30 vs their z-50). Under reduced motion the whole overlay is
+ * hidden by globals.css. */
 
 // A fixed flake set, so the layout is stable across re-renders:
 // left position, fall duration, start delay (negative = already
@@ -55,26 +60,48 @@ const LIGHTS: { left: number; delay: number; color: string }[] = [
 ];
 
 export default function WinterCheer() {
+  // The snow fades out ~15s after the home page opens, then unmounts
+  // once the 2s fade finishes. The lights stay. A fresh visit to home
+  // remounts this component and starts a fresh 15 seconds of snow.
+  const [snowFading, setSnowFading] = useState(false);
+  const [snowGone, setSnowGone] = useState(false);
+  useEffect(() => {
+    const fade = setTimeout(() => setSnowFading(true), 15000);
+    const gone = setTimeout(() => setSnowGone(true), 17000);
+    return () => {
+      clearTimeout(fade);
+      clearTimeout(gone);
+    };
+  }, []);
   if (seasonFor(new Date()) !== "Winter") return null;
   return (
     <div className="winter-cheer" aria-hidden="true">
-      {FLAKES.map((f, i) => (
+      {!snowGone && (
         <span
-          key={i}
-          className="winter-flake"
-          style={
-            {
-              left: `${f.left}%`,
-              width: f.size,
-              height: f.size,
-              opacity: f.opacity,
-              animationDuration: `${f.duration}s`,
-              animationDelay: `${f.delay}s`,
-              "--drift": `${f.drift}px`,
-            } as CSSProperties
-          }
-        />
-      ))}
+          style={{
+            opacity: snowFading ? 0 : 1,
+            transition: "opacity 2s ease",
+          }}
+        >
+          {FLAKES.map((f, i) => (
+            <span
+              key={i}
+              className="winter-flake"
+              style={
+                {
+                  left: `${f.left}%`,
+                  width: f.size,
+                  height: f.size,
+                  opacity: f.opacity,
+                  animationDuration: `${f.duration}s`,
+                  animationDelay: `${f.delay}s`,
+                  "--drift": `${f.drift}px`,
+                } as CSSProperties
+              }
+            />
+          ))}
+        </span>
+      )}
       {LIGHTS.map((l, i) => (
         <span
           key={i}
