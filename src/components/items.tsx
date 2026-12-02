@@ -6,13 +6,15 @@ import {
   addCookedDish,
   addItem,
   deleteItem,
+  ratePlace,
   setItemStatus,
   updateItem,
 } from "@/lib/data";
 import { CATEGORY_META, SEASONAL_SUGGESTIONS, SUGGESTIONS } from "@/lib/suggestions";
 import { fmtFull, SEASONS, seasonFor, SEASON_EMOJI, todayStr } from "@/lib/seasons";
-import type { Category, Item, Person, Season } from "@/lib/types";
+import type { Category, Item, Person, PlaceRating, Season } from "@/lib/types";
 import { DetailDialog, EmptyNote, SectionHeader, sectionPanelStyle } from "./shared";
+import { StarPicker, Stars } from "./cooked";
 import { useBackLayer } from "@/lib/back-nav";
 
 export function CategorySection({
@@ -34,6 +36,11 @@ export function CategorySection({
   // Who is signed in, so a recipe idea's "Cooked it" button can
   // record who cooked it. Only recipe cards use it.
   me,
+  // Star ratings on places (migration 0021), loaded with the rest
+  // of the data. Only place cards use them.
+  placeRatings,
+  // Open the first-run picker (when an action needs an identity).
+  onNeedIdentity,
 }: {
   category: Category;
   items: Item[];
@@ -43,6 +50,8 @@ export function CategorySection({
   collapsed?: boolean;
   onToggleCollapsed?: () => void;
   me?: Person | null;
+  placeRatings?: PlaceRating[];
+  onNeedIdentity?: () => void;
 }) {
   const meta = CATEGORY_META[category];
   const mine = items.filter((i) => i.category === category);
@@ -129,7 +138,14 @@ export function CategorySection({
               ) : (
                 <ul className="mt-3 space-y-2">
                   {open.map((i) => (
-                    <ItemCard key={i.id} item={i} refresh={refresh} me={me} />
+                    <ItemCard
+                      key={i.id}
+                      item={i}
+                      refresh={refresh}
+                      me={me}
+                      placeRatings={placeRatings}
+                      onNeedIdentity={onNeedIdentity}
+                    />
                   ))}
                 </ul>
               )}
@@ -139,6 +155,8 @@ export function CategorySection({
                   label="Done together"
                   refresh={refresh}
                   me={me}
+                  placeRatings={placeRatings}
+                  onNeedIdentity={onNeedIdentity}
                 />
               )}
             </>
@@ -232,11 +250,15 @@ function DoneGroup({
   label,
   refresh,
   me,
+  placeRatings,
+  onNeedIdentity,
 }: {
   done: Item[];
   label: string;
   refresh: () => void;
   me?: Person | null;
+  placeRatings?: PlaceRating[];
+  onNeedIdentity?: () => void;
 }) {
   return (
     <details className="mt-3">
@@ -245,7 +267,14 @@ function DoneGroup({
       </summary>
       <ul className="mt-2 space-y-2">
         {done.map((i) => (
-          <ItemCard key={i.id} item={i} refresh={refresh} me={me} />
+          <ItemCard
+            key={i.id}
+            item={i}
+            refresh={refresh}
+            me={me}
+            placeRatings={placeRatings}
+            onNeedIdentity={onNeedIdentity}
+          />
         ))}
       </ul>
     </details>
@@ -256,12 +285,19 @@ export function ItemCard({
   item,
   refresh,
   me,
+  placeRatings,
+  onNeedIdentity,
 }: {
   item: Item;
   refresh: () => void;
   /** Who is signed in, so a recipe idea's "Cooked it" button can
    * record who cooked it. Only recipe cards use it. */
   me?: Person | null;
+  /** Star ratings on places (migration 0021). Only place cards
+   * use them. */
+  placeRatings?: PlaceRating[];
+  /** Open the first-run picker (when rating needs an identity). */
+  onNeedIdentity?: () => void;
 }) {
   const supabase = createClient();
   const meta = CATEGORY_META[item.category];
@@ -270,6 +306,48 @@ export function ItemCard({
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const isDone = item.status === "done";
+
+  // Ratings for this place (places only): the average, and the
+  // signed-in person's own rating. Same shape as a dish card.
+  const placeRatingsForItem =
+    item.category === "places"
+      ? (placeRatings ?? []).filter((r) => r.place_id === item.id)
+      : [];
+  const placeAverage =
+    placeRatingsForItem.length > 0
+      ? placeRatingsForItem.reduce((sum, r) => sum + r.stars, 0) /
+        placeRatingsForItem.length
+      : null;
+  const myPlaceRating = me
+    ? (placeRatingsForItem.find((r) => r.rated_by === me) ?? null)
+    : null;
+  const [ratingError, setRatingError] = useState("");
+
+  async function onRatePlace(stars: number) {
+    if (busy) return;
+    if (!me) {
+      if (onNeedIdentity) {
+        onNeedIdentity();
+        return;
+      }
+      setRatingError("Pick your name first, then tap a star to rate it.");
+      return;
+    }
+    setBusy(true);
+    setRatingError("");
+    try {
+      await ratePlace(supabase, {
+        place_id: item.id,
+        rated_by: me,
+        stars,
+      });
+      refresh();
+    } catch {
+      setRatingError("That rating didn't save. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   // "Cooked it" (recipe ideas only): log this dish in Cooked
   // together, with the date editable and defaulting to today.
@@ -379,6 +457,8 @@ export function ItemCard({
           {isDone && item.done_at && (
             <span className="mt-0.5 block text-xs font-medium text-[var(--sage)]">
               ✓ Done {fmtFull(item.done_at.slice(0, 10))}
+              {placeAverage !== null &&
+                ` · ★ ${placeAverage.toFixed(1)}`}
             </span>
           )}
           <span
@@ -506,6 +586,68 @@ export function ItemCard({
                 </p>
               )}
             </div>
+            {item.category === "places" && (
+              <div className="rounded-xl bg-[var(--bg)] p-3">
+                <p className="text-xs font-semibold uppercase tracking-wide text-[var(--dim)]">
+                  Rating
+                </p>
+                {isDone ? (
+                  <>
+                    {placeRatingsForItem.length > 0 && (
+                      <>
+                        <p className="mt-0.5 text-base">
+                          ★ {placeAverage!.toFixed(1)} ·{" "}
+                          {placeRatingsForItem.length}{" "}
+                          {placeRatingsForItem.length === 1 ? "rating" : "ratings"}
+                        </p>
+                        <ul className="mt-2 space-y-1">
+                          {placeRatingsForItem.map((r) => (
+                            <li
+                              key={r.id}
+                              className="flex flex-wrap items-center gap-2 text-sm"
+                            >
+                              <span className="font-medium">{r.rated_by}</span>
+                              <span className="text-[var(--gold)]">
+                                <Stars value={r.stars} />
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      </>
+                    )}
+                    <div className="mt-3 border-t border-[var(--border)] pt-3">
+                      <p className="text-sm font-medium">
+                        {myPlaceRating
+                          ? `Your rating: ${myPlaceRating.stars} of 5 — tap to change it`
+                          : "How was it? Tap a star to rate it"}
+                      </p>
+                      <StarPicker
+                        value={myPlaceRating?.stars ?? null}
+                        onRate={(n) => void onRatePlace(n)}
+                        disabled={busy}
+                        dishTitle={item.title}
+                      >
+                        {myPlaceRating && (
+                          <span className="ml-2 text-sm text-[var(--dim)]">
+                            You gave it {myPlaceRating.stars}/5
+                          </span>
+                        )}
+                      </StarPicker>
+                      {ratingError && (
+                        <p className="mt-1.5 text-sm text-[var(--rose)]">
+                          {ratingError}
+                        </p>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <p className="mt-0.5 text-base">
+                    Mark it done once you&apos;ve been, then you can both
+                    rate it here.
+                  </p>
+                )}
+              </div>
+            )}
             {item.category === "recipe" && (
               <div className="rounded-xl bg-[var(--bg)] p-3">
                 <p className="text-xs font-semibold uppercase tracking-wide text-[var(--dim)]">

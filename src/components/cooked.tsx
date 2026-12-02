@@ -13,8 +13,10 @@ import { IdentityMiniPicker } from "./identity";
 import { DetailDialog, EmptyNote, SectionHeader, sectionPanelStyle } from "./shared";
 import { useBackLayer } from "@/lib/back-nav";
 
-/** Renders stars as filled/empty glyphs, e.g. ★★★☆☆ for 3 of 5. */
-function Stars({ value, size }: { value: number; size?: string }) {
+/** Renders stars as filled/empty glyphs, e.g. ★★★☆☆ for 3 of 5.
+ * Shared with the Places to Try detail pop-out, which shows each
+ * person's stars the same way the dish card does. */
+export function Stars({ value, size }: { value: number; size?: string }) {
   const filled = Math.max(0, Math.min(5, Math.round(value)));
   return (
     <span

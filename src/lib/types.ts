@@ -221,6 +221,20 @@ export interface DishRating {
   created_at: string;
 }
 
+/** One person's star rating on a place in Places to Try
+ * (migration 0021). Each person has exactly one rating per place
+ * — rating again overwrites it. Places are rated only once marked
+ * done (went), the same way dishes are rated only once cooked.
+ * No note field, and no space_id of its own: the space is reached
+ * through the place row, like memory_views (migration 0020). */
+export interface PlaceRating {
+  id: string;
+  place_id: number;
+  rated_by: Person;
+  stars: number; // 1-5
+  created_at: string;
+}
+
 /** The JSON backup format. Identical to the prototype's export so a backup
  * downloaded from the prototype can be imported here, and vice versa.
  * The grocery, cooked-dish, and rating lists are newer than the
@@ -235,6 +249,7 @@ export interface BackupPayload {
   grocery_items: GroceryItem[];
   cooked_dishes: CookedDish[];
   dish_ratings: DishRating[];
+  place_ratings: PlaceRating[];
   memories: Array<{
     id: number;
     caption: string;

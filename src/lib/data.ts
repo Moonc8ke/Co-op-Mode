@@ -15,6 +15,7 @@ import type {
   ItemStatus,
   Memory,
   Person,
+  PlaceRating,
   Profile,
   Season,
   SpaceInfo,
@@ -1276,6 +1277,95 @@ export async function deleteCookedDish(
   if (error) throw error;
 }
 
+/* ---------------- Place ratings ---------------- */
+
+/** All star ratings on places in the space, for the Places to Try
+ * detail pop-outs and the average on done place cards. Needs
+ * migration 0021_place_ratings.sql. Unlike listDishRatings this
+ * never throws: when the table is not there yet (migration 0021
+ * not run) the query fails and this returns [], so it can sit
+ * inside CouplesApp's Promise.all load without taking the whole
+ * page down with it — the same fail-soft shape as
+ * listSeenMemoryIds. The space scoping comes from the RLS policy
+ * (through the place row), so there is no space_id filter here. */
+export async function listPlaceRatings(
+  supabase: SupabaseClient,
+): Promise<PlaceRating[]> {
+  try {
+    const { data, error } = await supabase
+      .from("place_ratings")
+      .select("*")
+      .order("id", { ascending: true });
+    if (error) return [];
+    return (data ?? []) as PlaceRating[];
+  } catch {
+    return [];
+  }
+}
+
+/** Sets (or changes) the signed-in person's star rating on a place.
+ * Each person has one rating per place (migration 0021's unique
+ * index), so rating again overwrites. The lookup is
+ * case-insensitive on the name; the index is the backstop if two
+ * ratings race and the second insert hits a 23505. Mirrors
+ * rateDish, minus the note field — place ratings are stars only. */
+export async function ratePlace(
+  supabase: SupabaseClient,
+  args: {
+    place_id: number;
+    rated_by: Person;
+    stars: number;
+  },
+): Promise<void> {
+  const stars = Math.max(1, Math.min(5, Math.round(args.stars)));
+  const name = args.rated_by.trim();
+  if (!name) throw new Error("You need a name to rate a place.");
+  const { data: existing } = await supabase
+    .from("place_ratings")
+    .select("id")
+    .eq("place_id", args.place_id)
+    .ilike("rated_by", name)
+    .maybeSingle();
+  if (existing) {
+    const { error } = await supabase
+      .from("place_ratings")
+      .update({ stars })
+      .eq("id", (existing as { id: string }).id);
+    if (error) throw error;
+    return;
+  }
+  const { error } = await supabase.from("place_ratings").insert({
+    place_id: args.place_id,
+    rated_by: name,
+    stars,
+  });
+  if (error) {
+    // Race backstop: another rating for the same place and name
+    // landed first and the unique index rejected this insert.
+    // Update the row that won instead of showing a raw error.
+    if (
+      error.code === "23505" ||
+      /duplicate key value/i.test(error.message ?? "")
+    ) {
+      const { data: winner } = await supabase
+        .from("place_ratings")
+        .select("id")
+        .eq("place_id", args.place_id)
+        .ilike("rated_by", name)
+        .maybeSingle();
+      if (winner) {
+        const { error: updateError } = await supabase
+          .from("place_ratings")
+          .update({ stars })
+          .eq("id", (winner as { id: string }).id);
+        if (updateError) throw updateError;
+        return;
+      }
+    }
+    throw error;
+  }
+}
+
 /* ---------------- Scrapbook memories ---------------- */
 
 /** Shrinks big phone photos before upload so they save fast. Same rule as
@@ -1547,6 +1637,7 @@ export function buildBackup(
   groceryItems: GroceryItem[],
   cookedDishes: CookedDish[],
   dishRatings: DishRating[],
+  placeRatings: PlaceRating[],
 ): BackupPayload {
   return {
     exported_at: new Date().toISOString(),
@@ -1558,6 +1649,7 @@ export function buildBackup(
     grocery_items: groceryItems,
     cooked_dishes: cookedDishes,
     dish_ratings: dishRatings,
+    place_ratings: placeRatings,
     memories: memories.map((m) => ({
       id: m.id,
       caption: m.caption,
@@ -1588,6 +1680,7 @@ export interface ImportResult {
   groceryItems: number;
   cookedDishes: number;
   dishRatings: number;
+  placeRatings: number;
   memories: number;
   skipped: number;
 }
@@ -1621,6 +1714,7 @@ export async function importBackup(
     groceryItems: 0,
     cookedDishes: 0,
     dishRatings: 0,
+    placeRatings: 0,
     memories: 0,
     skipped: 0,
   };
@@ -1640,6 +1734,10 @@ export async function importBackup(
       ? row.space_id
       : mySpaceId;
 
+  // Items are inserted in original order and their new ids are
+  // recorded, so place ratings below can re-link to the new place
+  // ids (the same re-linking the dish loop does for dish ratings).
+  const itemIdMap = new Map<number, number>();
   const rawItems = Array.isArray(raw.items) ? raw.items : [];
   for (const r of rawItems) {
     const row = r as Record<string, unknown>;
@@ -1657,20 +1755,28 @@ export async function importBackup(
         ? row.season
         : null;
     const status = row.status === "done" ? "done" : "idea";
-    const { error } = await supabase.from("items").insert({
-      category: row.category,
-      title: row.title.trim().slice(0, 200),
-      notes: typeof row.notes === "string" ? row.notes.slice(0, 1000) : "",
-      season: row.category === "seasonal" ? season : null,
-      status,
-      done_at:
-        status === "done" && typeof row.done_at === "string"
-          ? row.done_at
-          : null,
-      space_id: importSpaceId(row),
-    });
-    if (error) result.skipped += 1;
-    else result.items += 1;
+    const { data, error } = await supabase
+      .from("items")
+      .insert({
+        category: row.category,
+        title: row.title.trim().slice(0, 200),
+        notes: typeof row.notes === "string" ? row.notes.slice(0, 1000) : "",
+        season: row.category === "seasonal" ? season : null,
+        status,
+        done_at:
+          status === "done" && typeof row.done_at === "string"
+            ? row.done_at
+            : null,
+        space_id: importSpaceId(row),
+      })
+      .select("id")
+      .single();
+    if (error || !data) {
+      result.skipped += 1;
+      continue;
+    }
+    result.items += 1;
+    if (typeof row.id === "number") itemIdMap.set(row.id, data.id as number);
   }
 
   const rawEvents = Array.isArray(raw.events) ? raw.events : [];
@@ -1956,6 +2062,35 @@ export async function importBackup(
     });
     if (error) result.skipped += 1;
     else result.dishRatings += 1;
+  }
+
+  // Place ratings are new in migration 0021. A rating whose place
+  // wasn't imported has nowhere to go, so it is skipped. The place
+  // ids are re-linked through the item map built in the items loop
+  // above, exactly the way dish ratings re-link through dishIdMap.
+  const rawPlaceRatings = Array.isArray(raw.place_ratings)
+    ? raw.place_ratings
+    : [];
+  for (const r of rawPlaceRatings) {
+    const row = r as Record<string, unknown>;
+    const ratedBy = asName(row.rated_by);
+    const stars =
+      typeof row.stars === "number" ? Math.round(row.stars) : 0;
+    const newPlaceId =
+      typeof row.place_id === "number"
+        ? itemIdMap.get(row.place_id)
+        : undefined;
+    if (!ratedBy || stars < 1 || stars > 5 || newPlaceId === undefined) {
+      result.skipped += 1;
+      continue;
+    }
+    const { error } = await supabase.from("place_ratings").insert({
+      place_id: newPlaceId,
+      rated_by: ratedBy,
+      stars,
+    });
+    if (error) result.skipped += 1;
+    else result.placeRatings += 1;
   }
 
   return result;

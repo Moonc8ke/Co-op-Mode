@@ -13,7 +13,9 @@ everyone in the space plans and remembers together:
   pop-outs on every event.
 - **Idea collections** for dates, dinners, recipes, crafts, and places to
   try — all shown on the home page too, with their add forms and
-  tap-to-add suggestion chips on the Add & browse page.
+  tap-to-add suggestion chips on the Add & browse page. A place you've
+  been to (marked done) can be rated 1–5 stars by everyone who went,
+  like a cooked dish; the average shows on the place card.
 - **Tuck sections away** — every section on the home page has a little
   arrow in its header; tap the arrow (or the header) to hide that
   section's contents, tap again to bring them back. The choice is saved

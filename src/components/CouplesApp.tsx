@@ -25,6 +25,7 @@ import {
   listGroceryItems,
   listItems,
   listMemories,
+  listPlaceRatings,
   listSeenMemoryIds,
   listTellYouLater,
   regenerateInviteCode,
@@ -55,6 +56,7 @@ import type {
   Item,
   Memory,
   Person,
+  PlaceRating,
   Season,
   SpaceInfo,
   SpaceKind,
@@ -173,6 +175,9 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
   const [groceryItems, setGroceryItems] = useState<GroceryItem[]>([]);
   const [cookedDishes, setCookedDishes] = useState<CookedDish[]>([]);
   const [dishRatings, setDishRatings] = useState<DishRating[]>([]);
+  // Star ratings on Places to Try (migration 0021), loaded with
+  // the rest of the data like dish ratings.
+  const [placeRatings, setPlaceRatings] = useState<PlaceRating[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [view, setView] = useState<View>("home");
@@ -327,6 +332,7 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
         groceryData,
         cookedData,
         ratingsData,
+        placeRatingsData,
       ] = await Promise.all([
         listItems(supabase),
         listEvents(supabase),
@@ -340,6 +346,7 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
         listGroceryItems(supabase),
         listCookedDishes(supabase),
         listDishRatings(supabase),
+        listPlaceRatings(supabase),
       ]);
       setItems(itemsData);
       setEvents(eventsData);
@@ -351,6 +358,7 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
       setGroceryItems(groceryData);
       setCookedDishes(cookedData);
       setDishRatings(ratingsData);
+      setPlaceRatings(placeRatingsData);
       setLoadError("");
     } catch {
       setLoadError("Something didn't load. Please try again.");
@@ -777,6 +785,7 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
         groceryItems,
         cookedDishes,
         dishRatings,
+        placeRatings,
       ),
     );
   }
@@ -915,7 +924,14 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
       {
         id: "collection-places",
         el: (
-          <CategorySection category="places" items={items} refresh={load} />
+          <CategorySection
+            category="places"
+            items={items}
+            refresh={load}
+            me={me}
+            placeRatings={placeRatings}
+            onNeedIdentity={() => setIdentityModal("first-run")}
+          />
         ),
       },
       {
@@ -1522,6 +1538,9 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
               items={items}
               refresh={load}
               showAdd={false} topAddOnly
+              me={me}
+              placeRatings={placeRatings}
+              onNeedIdentity={() => setIdentityModal("first-run")}
               {...collapseProps("collection-places")}
             />
               </div>
@@ -1882,7 +1901,8 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
                   {importResult.tellYouLater} tell-you-later notes,{" "}
                   {importResult.groceryItems} grocery items,{" "}
                   {importResult.cookedDishes} cooked dishes,{" "}
-                  {importResult.dishRatings} dish ratings, and{" "}
+                  {importResult.dishRatings} dish ratings,{" "}
+                  {importResult.placeRatings} place ratings, and{" "}
                   {importResult.memories} memories
                   {importResult.skipped > 0
                     ? ` (${importResult.skipped} rows skipped)`
