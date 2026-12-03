@@ -82,6 +82,11 @@ import {
   isInstallGuideDismissed,
   useInstallPrompt,
 } from "./install-guide";
+import {
+  WelcomeTourCard,
+  dismissWelcomeTour,
+  isWelcomeTourDone,
+} from "./welcome-tour";
 import { PushBanner } from "./push-banner";
 import { ScrapbookSection } from "./scrapbook";
 import { SpaceInviteCard, SpaceSetupModal } from "./space-setup";
@@ -252,6 +257,28 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
     () => {
       setInstallGuideOpen(false);
       dismissInstallGuide();
+    },
+  );
+
+  // Welcome tour: a one-time walkthrough right after a new user
+  // finishes account setup, showing how to grow their space. A
+  // back layer like the install guide; closing it from anywhere
+  // marks it done for this device. When it fired itself after
+  // setup (tourFromSetup), closing it brings up the install guide
+  // next, so a new user meets the tour first and the install guide
+  // second; the replay button opens it without that follow-on.
+  const [welcomeTourOpen, setWelcomeTourOpen] = useState(false);
+  const tourFromSetupRef = useRef(false);
+  const welcomeTourNav = useBackLayer(
+    "welcome-tour",
+    welcomeTourOpen,
+    () => {
+      setWelcomeTourOpen(false);
+      dismissWelcomeTour();
+      if (tourFromSetupRef.current) {
+        tourFromSetupRef.current = false;
+        maybeShowInstallGuide();
+      }
     },
   );
 
@@ -569,6 +596,20 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
     installGuideNav.open();
   }
 
+  /** Shows the welcome tour once, right after a new user finishes
+   * account setup. Never twice on a device, and never for an
+   * existing user — only createSpace and joinSpace call this, and
+   * spaceless accounts that haven't finished setup never reach
+   * them. Returns true when it opened, so the caller can skip the
+   * install guide (it follows when the tour closes instead). */
+  function maybeShowWelcomeTour(): boolean {
+    if (isWelcomeTourDone()) return false;
+    tourFromSetupRef.current = true;
+    setWelcomeTourOpen(true);
+    welcomeTourNav.open();
+    return true;
+  }
+
   /** Creates a space for a spaceless account (kind picker, family
    * asks for a last name) and saves their first name onto it. */
   async function createSpace(args: {
@@ -584,7 +625,7 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
       setIdentityModal(null);
       setIdentityError("");
       await load();
-      maybeShowInstallGuide();
+      if (!maybeShowWelcomeTour()) maybeShowInstallGuide();
     } catch (err) {
       setIdentityError(
         err instanceof Error
@@ -608,7 +649,7 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
       setIdentityModal(null);
       setIdentityError("");
       await load();
-      maybeShowInstallGuide();
+      if (!maybeShowWelcomeTour()) maybeShowInstallGuide();
     } catch (err) {
       setIdentityError(
         err instanceof Error
@@ -1857,6 +1898,25 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
               >
                 {shareCopied ? "Link copied!" : "↗ Share Co-op Mode"}
               </button>
+              {/* Take the tour again: the welcome walkthrough, for
+                  anyone who skipped it or wants to re-pick their home
+                  sections. Only once there is a space to grow — a
+                  spaceless account has no sections to arrange. Opens
+                  without the install guide following it. */}
+              {hasSpace && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    tourFromSetupRef.current = false;
+                    setWelcomeTourOpen(true);
+                    welcomeTourNav.open();
+                  }}
+                  className="ml-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm font-medium"
+                  aria-label="Take the welcome tour again"
+                >
+                  🌱 Take the tour
+                </button>
+              )}
               {shareLinkShown && (
                 <p className="mt-2 break-all text-sm text-[var(--dim)]">
                   Copy this link by hand: {shareAppUrl()}
@@ -2080,6 +2140,23 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
           <InstallGuideCard
             installEvent={installEvent}
             onClose={() => installGuideNav.closeViaUi()}
+          />
+        )}
+
+        {/* Welcome tour: shows once after a new user finishes
+            account setup (see maybeShowWelcomeTour), or from the
+            "Take the tour" button at the bottom of the home page.
+            The picker starts with the sections already visible on
+            the home page selected; Done applies the picks to the
+            home layout, and every other close path leaves the
+            layout as it was. Closing it marks it done for this
+            device, and when it fired after setup the install guide
+            follows. */}
+        {welcomeTourOpen && (
+          <WelcomeTourCard
+            initialSelected={layout.order}
+            onApply={(ids) => layout.setVisible(ids)}
+            onClose={() => welcomeTourNav.closeViaUi()}
           />
         )}
 

@@ -117,29 +117,59 @@ function isHomeSectionId(value: unknown): value is HomeSectionId {
  * order is stored; hidden sections are the ones missing from it. The
  * saved order is read once on mount (localStorage isn't there during
  * the server render, so the first paint is the default order, then this
- * applies). Sections missing from storage — for example one added in a
- * later version — are appended at the end, in default order. Hiding a
- * section never deletes anything; it only leaves it out of this list. */
+ * applies). Hiding a section never deletes anything; it only leaves it
+ * out of this list.
+ *
+ * What is stored alongside the order is the list of sections that
+ * existed when the layout was last saved (`known`). That is what
+ * tells a hidden section apart from a brand-new one: on mount, a
+ * section missing from the order but present in `known` was hidden
+ * on purpose and stays hidden, while one missing from both is new
+ * in this version and is appended at the end, in default order.
+ * Layouts saved before `known` existed are plain arrays; those are
+ * read as if everything in them was known, so their missing sections
+ * are appended once, exactly as before, and the next save writes
+ * the new shape. */
+type StoredHomeLayout = { order: HomeSectionId[]; known: HomeSectionId[] };
+
+function readStoredHomeLayout(): StoredHomeLayout | null {
+  try {
+    const raw = window.localStorage.getItem(HOME_LAYOUT_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      const ids = parsed.filter(isHomeSectionId);
+      return ids.length > 0 ? { order: ids, known: ids } : null;
+    }
+    if (parsed !== null && typeof parsed === "object") {
+      const o = parsed as { order?: unknown; known?: unknown };
+      const order = Array.isArray(o.order)
+        ? o.order.filter(isHomeSectionId)
+        : [];
+      const known = Array.isArray(o.known)
+        ? o.known.filter(isHomeSectionId)
+        : order;
+      return order.length > 0 ? { order, known } : null;
+    }
+    return null;
+  } catch {
+    // localStorage unavailable or corrupt; the default order stands.
+    return null;
+  }
+}
+
 export function useHomeLayout() {
   const [order, setOrder] = useState<HomeSectionId[]>([...HOME_SECTION_IDS]);
   const orderRef = useRef(order);
   orderRef.current = order;
 
   useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(HOME_LAYOUT_KEY);
-      if (raw) {
-        const parsed: unknown = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-          const ids = parsed.filter(isHomeSectionId);
-          const missing = HOME_SECTION_IDS.filter(
-            (id) => !ids.includes(id),
-          );
-          if (ids.length > 0) setOrder([...ids, ...missing]);
-        }
-      }
-    } catch {
-      // localStorage unavailable or corrupt; the default order stands.
+    const stored = readStoredHomeLayout();
+    if (stored) {
+      const fresh = HOME_SECTION_IDS.filter(
+        (id) => !stored.known.includes(id) && !stored.order.includes(id),
+      );
+      setOrder([...stored.order, ...fresh]);
     }
   }, []);
 
@@ -147,7 +177,10 @@ export function useHomeLayout() {
     orderRef.current = next;
     setOrder(next);
     try {
-      window.localStorage.setItem(HOME_LAYOUT_KEY, JSON.stringify(next));
+      window.localStorage.setItem(
+        HOME_LAYOUT_KEY,
+        JSON.stringify({ order: next, known: [...HOME_SECTION_IDS] }),
+      );
     } catch {
       // ignore
     }
@@ -197,6 +230,17 @@ export function useHomeLayout() {
     [persist],
   );
 
+  /** Replace the visible sections with exactly these ids, in
+   * default home order. The welcome tour applies its picks this
+   * way; ids left out are hidden, exactly as if the user had
+   * hidden them in Edit layout. */
+  const setVisible = useCallback(
+    (ids: HomeSectionId[]) => {
+      persist(HOME_SECTION_IDS.filter((id) => ids.includes(id)));
+    },
+    [persist],
+  );
+
   const reset = useCallback(() => {
     orderRef.current = [...HOME_SECTION_IDS];
     setOrder([...HOME_SECTION_IDS]);
@@ -218,6 +262,7 @@ export function useHomeLayout() {
     moveDown,
     hide,
     show,
+    setVisible,
     reset,
   };
 }

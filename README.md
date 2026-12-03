@@ -20,6 +20,13 @@ everyone in the space plans and remembers together:
   arrow in its header; tap the arrow (or the header) to hide that
   section's contents, tap again to bring them back. The choice is saved
   on that phone, so it sticks between visits.
+- **Welcome tour** — a short walkthrough the first time a new user
+  finishes setup: a welcome, then "How would you like to grow your
+  space?" with every section as a pickable card. The picks become the
+  home page, the rest wait in Hidden sections, and a last screen shows
+  how to add more later with the + add buttons and Edit layout. It
+  shows once per phone; "Take the tour" at the bottom of the home
+  page runs it again.
 - **Pick for tonight** — a random picker across open date, dinner, and
   places ideas.
 - **Dinner this week** — one person suggests a dinner for a night this
