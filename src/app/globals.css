@@ -129,17 +129,32 @@
   animation: sparkle-fly 0.65s ease-out forwards;
 }
 
-/* Scrapbook develop: a newly added photo fades in once, like a
- * polaroid developing — from washed-out and faint to full colour.
- * Applied only to photos marked fresh on add (see scrapbook.tsx),
- * never on month open, scroll, or reload. */
+/* Scrapbook develop: a newly added photo develops once, like a
+ * polaroid — faint, washed-out and a little soft for most of the
+ * run, resolving only in the last third. The keyframes are paced
+ * linear (no ease-out front-loading the change) and the class goes
+ * on the <img> itself, not the card, so the white polaroid frame
+ * and caption are there from the start and only the photo develops
+ * inside the frame. The class is only added once that photo's bytes
+ * have actually loaded (see scrapbook.tsx), so it can never flash
+ * fully formed first. */
 @keyframes photo-develop {
-  0% { opacity: 0.1; filter: sepia(0.45) brightness(1.7) contrast(0.75) saturate(0.7); transform: scale(1.04); }
-  55% { opacity: 0.85; filter: sepia(0.12) brightness(1.12) contrast(0.95) saturate(0.95); transform: scale(1.01); }
-  100% { opacity: 1; filter: none; transform: scale(1); }
+  0% { opacity: 0.06; filter: sepia(0.5) brightness(1.8) contrast(0.7) saturate(0.6) blur(3px); }
+  30% { opacity: 0.18; filter: sepia(0.45) brightness(1.65) contrast(0.72) saturate(0.65) blur(2.5px); }
+  55% { opacity: 0.38; filter: sepia(0.35) brightness(1.45) contrast(0.8) saturate(0.75) blur(2px); }
+  70% { opacity: 0.6; filter: sepia(0.22) brightness(1.25) contrast(0.88) saturate(0.85) blur(1px); }
+  85% { opacity: 0.85; filter: sepia(0.08) brightness(1.08) contrast(0.96) saturate(0.95) blur(0px); }
+  100% { opacity: 1; filter: none; }
 }
 .photo-develop {
-  animation: photo-develop 2.5s ease-out both;
+  animation: photo-develop 4s linear both;
+}
+
+/* A developing photo waits here, invisible, until its image has
+ * loaded — the animation only starts on load, so the photo is
+ * never visible fully formed before or outside the develop. */
+.photo-develop-pending {
+  opacity: 0;
 }
 
 /* December touch: gentle snowfall and a few twinkling lights, winter

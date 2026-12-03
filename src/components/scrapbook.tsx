@@ -93,9 +93,19 @@ export function ScrapbookSection({
   // yet (the memory_views table, migration 0020 — so a photo
   // Juliette added develops for Andrew the first time he opens the
   // scrapbook, and never again). Each id is settled after its
-  // animation plays — on animation end, or a 3.1s timeout as a
+  // animation plays — on animation end, or a 4.6s timeout as a
   // backstop — so opening a month, scrolling, or reloading never
   // replays it.
+  //
+  // The animation lives on the <img>, not the card, and it only
+  // starts once that photo's bytes have loaded (loadedIds below):
+  // the old card-level animation started at mount while the image
+  // still loaded lazily, so the photo could pop in fully formed
+  // before, during, or after the develop. A developing photo is
+  // hidden until it loads, and it loads eagerly instead of lazily,
+  // so the animation never races the network. The white polaroid
+  // frame and caption are there from the start; only the photo
+  // develops inside the frame.
   const NEW_MEMORIES_KEY = "couples-app-new-memories";
   const [freshIds, setFreshIds] = useState<ReadonlySet<number>>(new Set());
   // Photos settled in this session whose seen rows have not been
@@ -104,6 +114,23 @@ export function ScrapbookSection({
   const [seenLocally, setSeenLocally] = useState<ReadonlySet<number>>(
     new Set(),
   );
+  // Photos whose <img> has actually loaded (or failed to). A
+  // developing photo stays hidden until its id lands here, and only
+  // then gets the photo-develop class, so the animation starts on
+  // loaded bytes and never on an empty frame. Idempotent, so the
+  // ref callback below can call it for cached images that never
+  // fire a load event after mount.
+  const [loadedIds, setLoadedIds] = useState<ReadonlySet<number>>(
+    new Set(),
+  );
+  const markLoaded = useCallback((id: number) => {
+    setLoadedIds((prev) => {
+      if (prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+  }, []);
 
   // Consume any ids left over from an add that happened before a
   // remount, then forget them so a later reload can't replay them.
@@ -223,17 +250,17 @@ export function ScrapbookSection({
     settleRef.current = settleDeveloped;
   });
 
-  // Backstop: whatever is still developing 3.1s after it started is
+  // Backstop: whatever is still developing 4.6s after it started is
   // settled, so a missed animation end can't leave a photo
   // re-developing forever (e.g. under reduced motion, where the
-  // animation never runs). The timeout is the 2.5s develop animation
+  // animation never runs). The timeout is the 4s develop animation
   // plus a margin, so it can never fire before the animation ends.
   useEffect(() => {
     if (animatingIds.size === 0) return;
     const ids = [...animatingIds];
     const t = window.setTimeout(() => {
       for (const id of ids) settleRef.current(id);
-    }, 3100);
+    }, 4600);
     return () => window.clearTimeout(t);
   }, [animatingIds]);
 
@@ -348,18 +375,31 @@ export function ScrapbookSection({
                       setSelected(m);
                       viewerNav.open();
                     }}
-                    onAnimationEnd={(e) => {
-                      if (e.animationName === "photo-develop")
-                        settleDeveloped(m.id);
-                    }}
-                    className={`tape card-lift relative bg-white p-2 pb-3 text-left shadow-md transition-transform ${rotations[idx % rotations.length] ?? ""}${animatingIds.has(m.id) ? " photo-develop" : ""}`}
+                    className={`tape card-lift relative bg-white p-2 pb-3 text-left shadow-md transition-transform ${rotations[idx % rotations.length] ?? ""}`}
                   >
                     {m.image_url ? (
                       <img
+                        ref={(el) => {
+                          // Cached images can be complete before
+                          // React attaches onLoad; catch those here.
+                          if (el?.complete) markLoaded(m.id);
+                        }}
                         src={m.image_url}
                         alt={m.caption || `Memory from ${fmtFull(m.memory_date)}`}
-                        className="aspect-square w-full object-cover"
-                        loading="lazy"
+                        onLoad={() => markLoaded(m.id)}
+                        onError={() => markLoaded(m.id)}
+                        onAnimationEnd={(e) => {
+                          if (e.animationName === "photo-develop")
+                            settleDeveloped(m.id);
+                        }}
+                        className={`aspect-square w-full object-cover${
+                          animatingIds.has(m.id)
+                            ? loadedIds.has(m.id)
+                              ? " photo-develop"
+                              : " photo-develop-pending"
+                            : ""
+                        }`}
+                        loading={animatingIds.has(m.id) ? "eager" : "lazy"}
                       />
                     ) : (
                       <div className="flex aspect-square w-full flex-col items-center justify-center bg-stone-100 p-3 text-center">
