@@ -458,13 +458,18 @@ function DinnerSuggestForm({
 }
 
 /** The cooked-dish row this dinner was already logged as, if any:
+ * first the dinner link (migration 0022), then the old match —
  * same title (case-insensitive) and, when the dinner has a night,
- * the same date. An undated dinner matches on title alone, since
- * its logged date is just the day it was tapped. */
+ * the same date — which still covers dishes logged before the
+ * migration. An undated dinner matches on title alone, since its
+ * logged date is just the day it was tapped. */
 function findLoggedDish(
   dishes: CookedDish[],
   proposal: DinnerProposal,
 ): CookedDish | null {
+  const linked =
+    dishes.find((d) => d.dinner_proposal_id === proposal.id) ?? null;
+  if (linked) return linked;
   const title = proposal.title.trim().toLowerCase();
   return (
     dishes.find(
@@ -532,6 +537,7 @@ function CookedItButton({
       const dishId = await logDinnerAsCooked(supabase, {
         title: proposal.title,
         dinner_date: proposal.dinner_date,
+        dinner_proposal_id: proposal.id,
         cooked_by: me,
       });
       const dish: CookedDish = {
@@ -540,6 +546,7 @@ function CookedItButton({
         cooked_date:
           proposal.dinner_date ?? new Date().toISOString().slice(0, 10),
         item_id: null,
+        dinner_proposal_id: proposal.id,
         cooked_by: me,
         space_id: proposal.space_id,
         created_at: new Date().toISOString(),
@@ -710,6 +717,14 @@ function RateDishDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
+  // The signed-in person's note on this dish, same shape as the
+  // Cooked together card: typing then tapping a star saves both at
+  // once, and the Save button below updates just the note.
+  const [note, setNote] = useState(myRating?.note ?? "");
+  useEffect(() => {
+    setNote(myRating?.note ?? "");
+  }, [myRating?.note]);
+
   async function onRate(stars: number) {
     if (busy) return;
     if (!me) {
@@ -723,10 +738,30 @@ function RateDishDialog({
         dish_id: dish.id,
         rated_by: me,
         stars,
+        note,
       });
       refresh();
     } catch {
       setError("That rating didn't save. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveNote() {
+    if (busy || !me || !myRating) return;
+    setBusy(true);
+    setError("");
+    try {
+      await rateDish(supabase, {
+        dish_id: dish.id,
+        rated_by: me,
+        stars: myRating.stars,
+        note,
+      });
+      refresh();
+    } catch {
+      setError("That note didn't save. Please try again.");
     } finally {
       setBusy(false);
     }
@@ -765,6 +800,32 @@ function RateDishDialog({
             </span>
           )}
         </StarPicker>
+        <div className="mt-2 flex gap-2">
+          <input
+            aria-label={`Note on ${dish.title} (optional)`}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            maxLength={280}
+            placeholder="Add a note, e.g. too salty, make again!"
+            disabled={busy}
+            className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+          />
+          <button
+            type="button"
+            onClick={() => void saveNote()}
+            disabled={
+              busy || !myRating || note.trim() === (myRating?.note ?? "")
+            }
+            title={
+              myRating
+                ? "Save your note"
+                : "Tap a star first, then add a note"
+            }
+            className="shrink-0 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-sm font-medium disabled:opacity-40"
+          >
+            Save note
+          </button>
+        </div>
         {error && <p className="mt-1.5 text-sm text-[var(--rose)]">{error}</p>}
       </div>
       <div className="mt-4 flex justify-end">

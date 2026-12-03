@@ -15,7 +15,7 @@ everyone in the space plans and remembers together:
   try — all shown on the home page too, with their add forms and
   tap-to-add suggestion chips on the Add & browse page. A place you've
   been to (marked done) can be rated 1–5 stars by everyone who went,
-  like a cooked dish; the average shows on the place card.
+  like a cooked dish, with an optional short note; the average shows on the place card.
 - **Tuck sections away** — every section on the home page has a little
   arrow in its header; tap the arrow (or the header) to hide that
   section's contents, tap again to bring them back. The choice is saved
@@ -29,7 +29,9 @@ everyone in the space plans and remembers together:
   "Instead of: …", an accepted dinner gets an "It's decided" banner for
   that day, past dinners and earlier rounds stay in collapsible history.
   Any dinner can be edited (dish, night, notes) with "✎ Edit", accepted
-  or not — editing keeps it accepted and sends no notification.
+  or not — editing keeps it accepted and sends no notification. If the
+  dinner was already logged in Cooked together, the edit carries over
+  to that dish too, so it can't log a second copy.
 - **Cravings** — anyone posts "I'm craving X" or "I'm looking
   for Y" (food, an item, anything), with an optional note. Someone else
   can mark it "Got it", recording who fulfilled it and where they found
@@ -44,7 +46,8 @@ everyone in the space plans and remembers together:
   see who added and who grabbed each thing. Picked-up items move to a
   collapsible history; unchecking puts one back on the list.
 - **Cooked together** — the dishes you've made together, each with a
-  cooked date and a star rating (1–5) from everyone who tried it.
+  cooked date and a star rating (1–5) from everyone who tried it, plus
+  an optional short note with each rating ("too salty", "make again!").
   Tap "Cooked it" on a recipe idea or on an accepted dinner to log
   it, or log a dish straight from the section; tap a star to set or
   change your own rating. Logging a dinner opens a pop-out to rate

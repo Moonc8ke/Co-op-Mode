@@ -195,12 +195,18 @@ export interface GroceryItem {
 
 /** One dish the space cooked together (migration 0012). item_id
  * links back to the recipe idea it came from, or null for a
- * standalone dish (and null if that idea is deleted). */
+ * standalone dish (and null if that idea is deleted).
+ * dinner_proposal_id links back to the dinner suggestion it was
+ * logged from, when it came from one (migration 0022; rows read
+ * before it ran have this missing, which the app treats as null).
+ * It is null for dishes logged straight from a recipe idea or the
+ * Cooked together form, and set null if the dinner is deleted. */
 export interface CookedDish {
   id: number;
   title: string;
   cooked_date: string; // YYYY-MM-DD
   item_id: number | null;
+  dinner_proposal_id: number | null;
   cooked_by: Person | null;
   /** The Relationship Space this row belongs to (migration 0007). */
   space_id: string | null;
@@ -225,13 +231,16 @@ export interface DishRating {
  * (migration 0021). Each person has exactly one rating per place
  * — rating again overwrites it. Places are rated only once marked
  * done (went), the same way dishes are rated only once cooked.
- * No note field, and no space_id of its own: the space is reached
+ * note is an optional short thought with the rating (migration
+ * 0022; rows read before it ran have this missing, which the app
+ * treats as no note). No space_id of its own: the space is reached
  * through the place row, like memory_views (migration 0020). */
 export interface PlaceRating {
   id: string;
   place_id: number;
   rated_by: Person;
   stars: number; // 1-5
+  note: string;
   created_at: string;
 }
 

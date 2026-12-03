@@ -385,6 +385,14 @@ export function ItemCard({
     : null;
   const [ratingError, setRatingError] = useState("");
 
+  // The signed-in person's note on this place, same shape as the
+  // dish card: typing then tapping a star saves both at once, and
+  // the Save button below updates just the note.
+  const [placeNote, setPlaceNote] = useState(myPlaceRating?.note ?? "");
+  useEffect(() => {
+    setPlaceNote(myPlaceRating?.note ?? "");
+  }, [myPlaceRating?.note]);
+
   async function onRatePlace(stars: number) {
     if (busy) return;
     if (!me) {
@@ -402,10 +410,30 @@ export function ItemCard({
         place_id: item.id,
         rated_by: me,
         stars,
+        note: placeNote,
       });
       refresh();
     } catch {
       setRatingError("That rating didn't save. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function savePlaceNote() {
+    if (busy || !me || !myPlaceRating) return;
+    setBusy(true);
+    setRatingError("");
+    try {
+      await ratePlace(supabase, {
+        place_id: item.id,
+        rated_by: me,
+        stars: myPlaceRating.stars,
+        note: placeNote,
+      });
+      refresh();
+    } catch {
+      setRatingError("That note didn't save. Please try again.");
     } finally {
       setBusy(false);
     }
@@ -672,6 +700,11 @@ export function ItemCard({
                               <span className="text-[var(--gold)]">
                                 <Stars value={r.stars} />
                               </span>
+                              {r.note && (
+                                <span className="text-[var(--dim)]">
+                                  — {r.note}
+                                </span>
+                              )}
                             </li>
                           ))}
                         </ul>
@@ -695,6 +728,34 @@ export function ItemCard({
                           </span>
                         )}
                       </StarPicker>
+                      <div className="mt-2 flex gap-2">
+                        <input
+                          aria-label={`Note on ${item.title} (optional)`}
+                          value={placeNote}
+                          onChange={(e) => setPlaceNote(e.target.value)}
+                          maxLength={280}
+                          placeholder="Add a note, e.g. great patio, too loud"
+                          disabled={busy}
+                          className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void savePlaceNote()}
+                          disabled={
+                            busy ||
+                            !myPlaceRating ||
+                            placeNote.trim() === (myPlaceRating?.note ?? "")
+                          }
+                          title={
+                            myPlaceRating
+                              ? "Save your note"
+                              : "Tap a star first, then add a note"
+                          }
+                          className="shrink-0 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-sm font-medium disabled:opacity-40"
+                        >
+                          Save note
+                        </button>
+                      </div>
                       {ratingError && (
                         <p className="mt-1.5 text-sm text-[var(--rose)]">
                           {ratingError}

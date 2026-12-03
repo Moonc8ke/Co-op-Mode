@@ -876,7 +876,13 @@ export async function deleteDinnerProposal(
  * accepted dinner stays accepted and needs no re-acceptance; it is
  * the same dinner, moved or reworded. The change stays silent: the
  * send-push function only notifies when a proposal's status leaves
- * "pending" for accepted/declined, which this never does. */
+ * "pending" for accepted/declined, which this never does. The edit
+ * also carries over to the cooked dish this dinner was logged as
+ * (migration 0022's dinner_proposal_id link), so the title and
+ * night stay in step and tapping "Cooked it" again can't log a
+ * second copy. Clearing the night leaves the cooked date alone,
+ * since a dish needs a date. The carry-over is best effort: if the
+ * link column isn't there yet the proposal edit still stands. */
 export async function updateDinnerProposal(
   supabase: SupabaseClient,
   id: number,
@@ -891,6 +897,17 @@ export async function updateDinnerProposal(
     })
     .eq("id", id);
   if (error) throw error;
+  // Keep the linked cooked dish in step. The result is ignored on
+  // purpose: a missing link column (migration 0022 not run) just
+  // means there is nothing to sync, and the proposal edit above
+  // is the part that matters.
+  await supabase
+    .from("cooked_dishes")
+    .update({
+      title: args.title.trim(),
+      ...(args.dinner_date ? { cooked_date: args.dinner_date } : {}),
+    })
+    .eq("dinner_proposal_id", id);
 }
 
 /* ---------------- Cravings ---------------- */
@@ -1133,13 +1150,16 @@ export async function listDishRatings(
 
 /** Records a dish the space cooked together — from a recipe idea
  * (pass its item id) or a standalone title. The date defaults to
- * today. Needs migration 0012_cooked_ratings.sql. */
+ * today. Needs migration 0012_cooked_ratings.sql. The dinner link
+ * (migration 0022) is only sent when it has a value, so dishes
+ * logged before that migration ran still insert cleanly. */
 export async function addCookedDish(
   supabase: SupabaseClient,
   args: {
     title: string;
     cooked_date?: string;
     item_id?: number | null;
+    dinner_proposal_id?: number | null;
     cooked_by?: Person | null;
   },
 ): Promise<number> {
@@ -1149,6 +1169,9 @@ export async function addCookedDish(
       title: args.title.trim(),
       cooked_date: args.cooked_date ?? new Date().toISOString().slice(0, 10),
       item_id: args.item_id ?? null,
+      ...(args.dinner_proposal_id
+        ? { dinner_proposal_id: args.dinner_proposal_id }
+        : {}),
       cooked_by: args.cooked_by ?? null,
       space_id: await getMySpaceId(supabase),
     })
@@ -1161,14 +1184,19 @@ export async function addCookedDish(
 /** Logs an accepted dinner as a cooked dish, so it can be rated in
  * Cooked together without retyping it. The date is the dinner's
  * night when it has one, otherwise today; there is no recipe-idea
- * link (item_id stays null). If a dish with the same title — and
- * the same date, when the dinner has a night — is already in the
- * space, that row is reused instead of creating a duplicate. */
+ * link (item_id stays null). The dinner link (migration 0022) is
+ * stored when the proposal id is passed, and a dish already linked
+ * to this dinner is returned instead of logging a second one.
+ * Dishes logged before the migration have no link, so the old
+ * title-and-night match stays as the fallback: when it finds one,
+ * the link is healed onto that row, so a later edit to the dinner
+ * can no longer strand a duplicate either. */
 export async function logDinnerAsCooked(
   supabase: SupabaseClient,
   args: {
     title: string;
     dinner_date?: string | null;
+    dinner_proposal_id?: number | null;
     cooked_by?: Person | null;
   },
 ): Promise<number> {
@@ -1180,21 +1208,69 @@ export async function logDinnerAsCooked(
   const cookedDate =
     args.dinner_date ?? new Date().toISOString().slice(0, 10);
   const title = args.title.trim();
+  // Link first: one dinner links to at most one cooked dish
+  // (migration 0022's unique index). A failed lookup — the link
+  // column isn't there yet — just falls through to the old match.
+  if (args.dinner_proposal_id) {
+    const { data: linked, error: linkError } = await supabase
+      .from("cooked_dishes")
+      .select("id")
+      .eq("space_id", spaceId)
+      .eq("dinner_proposal_id", args.dinner_proposal_id)
+      .limit(1);
+    if (!linkError && linked && linked.length > 0) {
+      return linked[0].id as number;
+    }
+  }
   let query = supabase
     .from("cooked_dishes")
-    .select("id")
+    .select("id, dinner_proposal_id")
     .eq("space_id", spaceId)
     .ilike("title", title)
     .order("id", { ascending: false })
     .limit(1);
   if (args.dinner_date) query = query.eq("cooked_date", cookedDate);
-  const { data: existing, error: lookupError } = await query;
+  let { data: existing, error: lookupError } = await query;
+  // The link column isn't there yet (migration 0022 not run):
+  // retry the same match without it, so old dishes still reuse.
+  // The retried rows carry no link, so they are treated as
+  // unlinked below.
+  if (lookupError && /dinner_proposal_id/.test(lookupError.message ?? "")) {
+    let retry = supabase
+      .from("cooked_dishes")
+      .select("id")
+      .eq("space_id", spaceId)
+      .ilike("title", title)
+      .order("id", { ascending: false })
+      .limit(1);
+    if (args.dinner_date) retry = retry.eq("cooked_date", cookedDate);
+    const retryResult = await retry;
+    if (retryResult.error) throw retryResult.error;
+    existing = (retryResult.data ?? []).map((row) => ({
+      ...row,
+      dinner_proposal_id: null,
+    }));
+    lookupError = null;
+  }
   if (lookupError) throw lookupError;
-  if (existing && existing.length > 0) return existing[0].id as number;
+  if (existing && existing.length > 0) {
+    const dish = existing[0] as { id: number; dinner_proposal_id: number | null };
+    // Heal the link onto a pre-migration row so this dinner is
+    // linked from here on. Best effort: if the column isn't there
+    // yet the update fails silently and the dish is still reused.
+    if (args.dinner_proposal_id && !dish.dinner_proposal_id) {
+      await supabase
+        .from("cooked_dishes")
+        .update({ dinner_proposal_id: args.dinner_proposal_id })
+        .eq("id", dish.id);
+    }
+    return dish.id;
+  }
   return addCookedDish(supabase, {
     title,
     cooked_date: cookedDate,
     item_id: null,
+    dinner_proposal_id: args.dinner_proposal_id ?? null,
     cooked_by: args.cooked_by ?? null,
   });
 }
@@ -1203,7 +1279,9 @@ export async function logDinnerAsCooked(
  * Each person has one rating per dish (migration 0012's unique
  * index), so rating again overwrites. The lookup is
  * case-insensitive on the name; the index is the backstop if two
- * ratings race and the second insert hits a 23505. */
+ * ratings race and the second insert hits a 23505. The note is an
+ * optional short thought with the rating, capped at 280
+ * characters. */
 export async function rateDish(
   supabase: SupabaseClient,
   args: {
@@ -1215,6 +1293,7 @@ export async function rateDish(
 ): Promise<void> {
   const stars = Math.max(1, Math.min(5, Math.round(args.stars)));
   const name = args.rated_by.trim();
+  const note = (args.note ?? "").trim().slice(0, 280);
   if (!name) throw new Error("You need a name to rate a dish.");
   const { data: existing } = await supabase
     .from("dish_ratings")
@@ -1225,7 +1304,7 @@ export async function rateDish(
   if (existing) {
     const { error } = await supabase
       .from("dish_ratings")
-      .update({ stars, note: (args.note ?? "").trim() })
+      .update({ stars, note })
       .eq("id", (existing as { id: number }).id);
     if (error) throw error;
     return;
@@ -1234,7 +1313,7 @@ export async function rateDish(
     dish_id: args.dish_id,
     rated_by: name,
     stars,
-    note: (args.note ?? "").trim(),
+    note,
     space_id: await getMySpaceId(supabase),
   });
   if (error) {
@@ -1254,7 +1333,7 @@ export async function rateDish(
       if (winner) {
         const { error: updateError } = await supabase
           .from("dish_ratings")
-          .update({ stars, note: (args.note ?? "").trim() })
+          .update({ stars, note })
           .eq("id", (winner as { id: number }).id);
         if (updateError) throw updateError;
         return;
@@ -1308,17 +1387,22 @@ export async function listPlaceRatings(
  * index), so rating again overwrites. The lookup is
  * case-insensitive on the name; the index is the backstop if two
  * ratings race and the second insert hits a 23505. Mirrors
- * rateDish, minus the note field — place ratings are stars only. */
+ * rateDish, including the optional short note with the rating,
+ * capped at 280 characters (migration 0022 added the note column;
+ * when it isn't there yet the rating still saves stars-only, the
+ * same fallback shape as the events import). */
 export async function ratePlace(
   supabase: SupabaseClient,
   args: {
     place_id: number;
     rated_by: Person;
     stars: number;
+    note?: string;
   },
 ): Promise<void> {
   const stars = Math.max(1, Math.min(5, Math.round(args.stars)));
   const name = args.rated_by.trim();
+  const note = (args.note ?? "").trim().slice(0, 280);
   if (!name) throw new Error("You need a name to rate a place.");
   const { data: existing } = await supabase
     .from("place_ratings")
@@ -1329,8 +1413,19 @@ export async function ratePlace(
   if (existing) {
     const { error } = await supabase
       .from("place_ratings")
-      .update({ stars })
+      .update({ stars, note })
       .eq("id", (existing as { id: string }).id);
+    // The note column isn't there yet (migration 0022 not run):
+    // keep the stars and drop the note, rather than failing the
+    // whole rating.
+    if (error && /note/.test(error.message ?? "")) {
+      const { error: starsOnlyError } = await supabase
+        .from("place_ratings")
+        .update({ stars })
+        .eq("id", (existing as { id: string }).id);
+      if (starsOnlyError) throw starsOnlyError;
+      return;
+    }
     if (error) throw error;
     return;
   }
@@ -1338,8 +1433,22 @@ export async function ratePlace(
     place_id: args.place_id,
     rated_by: name,
     stars,
+    note,
   });
   if (error) {
+    // The note column isn't there yet: retry stars-only, same as
+    // the update path above.
+    if (/note/.test(error.message ?? "")) {
+      const { error: starsOnlyError } = await supabase
+        .from("place_ratings")
+        .insert({
+          place_id: args.place_id,
+          rated_by: name,
+          stars,
+        });
+      if (starsOnlyError) throw starsOnlyError;
+      return;
+    }
     // Race backstop: another rating for the same place and name
     // landed first and the unique index rejected this insert.
     // Update the row that won instead of showing a raw error.
@@ -1356,7 +1465,7 @@ export async function ratePlace(
       if (winner) {
         const { error: updateError } = await supabase
           .from("place_ratings")
-          .update({ stars })
+          .update({ stars, note })
           .eq("id", (winner as { id: string }).id);
         if (updateError) throw updateError;
         return;
@@ -2001,7 +2110,9 @@ export async function importBackup(
   // have them at all. Dishes are inserted in original order so the
   // ratings below can re-link to the new ids; the link back to the
   // recipe idea (item_id) is not preserved, since items get new ids
-  // on import too.
+  // on import too. The link back to the dinner suggestion
+  // (dinner_proposal_id, migration 0022) IS re-linked through the
+  // proposal map above, when the backup has one.
   const dishIdMap = new Map<number, number>();
   const rawDishes = Array.isArray(raw.cooked_dishes)
     ? raw.cooked_dishes
@@ -2016,17 +2127,39 @@ export async function importBackup(
       result.skipped += 1;
       continue;
     }
-    const { data, error } = await supabase
+    const dishBase = {
+      title: row.title.trim().slice(0, 200),
+      cooked_date: row.cooked_date,
+      item_id: null,
+      cooked_by: asName(row.cooked_by),
+      space_id: importSpaceId(row),
+    };
+    const dinnerProposalId =
+      typeof row.dinner_proposal_id === "number"
+        ? idMap.get(row.dinner_proposal_id)
+        : undefined;
+    // Built with a spread (like addCookedDish) so the insert
+    // type-checks whether or not the link column is known yet.
+    const dishInsert = {
+      ...dishBase,
+      ...(dinnerProposalId
+        ? { dinner_proposal_id: dinnerProposalId }
+        : {}),
+    };
+    let { data, error } = await supabase
       .from("cooked_dishes")
-      .insert({
-        title: row.title.trim().slice(0, 200),
-        cooked_date: row.cooked_date,
-        item_id: null,
-        cooked_by: asName(row.cooked_by),
-        space_id: importSpaceId(row),
-      })
+      .insert(dishInsert)
       .select("id")
       .single();
+    // The link column isn't there yet (migration 0022 not run):
+    // import the dish unlinked instead of dropping it.
+    if (error && dinnerProposalId && /dinner_proposal_id/.test(error.message ?? "")) {
+      ({ data, error } = await supabase
+        .from("cooked_dishes")
+        .insert(dishBase)
+        .select("id")
+        .single());
+    }
     if (error || !data) {
       result.skipped += 1;
       continue;
@@ -2057,7 +2190,7 @@ export async function importBackup(
       dish_id: newDishId,
       rated_by: ratedBy,
       stars,
-      note: typeof row.note === "string" ? row.note.slice(0, 500) : "",
+      note: typeof row.note === "string" ? row.note.slice(0, 280) : "",
       space_id: importSpaceId(row),
     });
     if (error) result.skipped += 1;
@@ -2068,6 +2201,9 @@ export async function importBackup(
   // wasn't imported has nowhere to go, so it is skipped. The place
   // ids are re-linked through the item map built in the items loop
   // above, exactly the way dish ratings re-link through dishIdMap.
+  // The note (migration 0022) rides along when the backup has one;
+  // if the column isn't there yet the rating still imports
+  // stars-only, the same fallback shape as the events import.
   const rawPlaceRatings = Array.isArray(raw.place_ratings)
     ? raw.place_ratings
     : [];
@@ -2084,11 +2220,21 @@ export async function importBackup(
       result.skipped += 1;
       continue;
     }
-    const { error } = await supabase.from("place_ratings").insert({
+    const note =
+      typeof row.note === "string" ? row.note.slice(0, 280) : "";
+    let { error } = await supabase.from("place_ratings").insert({
       place_id: newPlaceId,
       rated_by: ratedBy,
       stars,
+      note,
     });
+    if (error && note && /note/.test(error.message ?? "")) {
+      ({ error } = await supabase.from("place_ratings").insert({
+        place_id: newPlaceId,
+        rated_by: ratedBy,
+        stars,
+      }));
+    }
     if (error) result.skipped += 1;
     else result.placeRatings += 1;
   }
