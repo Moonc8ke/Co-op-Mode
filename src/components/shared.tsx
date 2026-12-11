@@ -321,10 +321,10 @@ export function SectionHeader({
               onPillClick();
             }}
             aria-label={`View done ${label}`}
-            className="mt-1 shrink-0 cursor-pointer rounded-full px-2.5 py-1 text-xs font-semibold"
+            className="mt-1 shrink-0 cursor-pointer rounded-full px-3 py-1.5 text-xs font-semibold"
             style={{ background: color, color: "var(--bg)" }}
           >
-            {pill}
+            {pill} ›
           </button>
         ) : (
           <span

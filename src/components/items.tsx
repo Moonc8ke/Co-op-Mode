@@ -56,7 +56,12 @@ export function CategorySection({
   const meta = CATEGORY_META[category];
   const mine = items.filter((i) => i.category === category);
   const open = mine.filter((i) => i.status === "idea");
-  const done = mine.filter((i) => i.status === "done");
+  // Done items read as memories, so newest completion first. Items
+  // without a done_at (checked off before dates were recorded) sink
+  // to the bottom. ISO timestamps sort correctly as strings.
+  const done = mine
+    .filter((i) => i.status === "done")
+    .sort((a, b) => (b.done_at ?? "").localeCompare(a.done_at ?? ""));
 
   // The add pop-out (see AddItemForm below), a back step like the
   // scrapbook's add pop-out. One per category, so the back-layer key
@@ -325,7 +330,7 @@ function DoneGroup({
   return (
     <details className="mt-3">
       <summary className="cursor-pointer py-1 text-sm font-medium text-[var(--sage)]">
-        ✓ {label} ({done.length})
+        ✓ {label} ({done.length}) · tap to expand
       </summary>
       <ul className="mt-2 space-y-2">
         {done.map((i) => (
