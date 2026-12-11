@@ -262,6 +262,21 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [showSeasonDone, seasonDoneNav]);
+  // The Coming up pop-out: tapping the count pill opens the upcoming
+  // plans (with completed ones below them) in a scrollable list, the
+  // same treatment the bucket lists got.
+  const [showComingUp, setShowComingUp] = useState(false);
+  const comingUpNav = useBackLayer("coming-up-home", showComingUp, () =>
+    setShowComingUp(false),
+  );
+  useEffect(() => {
+    if (!showComingUp) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") comingUpNav.closeViaUi();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showComingUp, comingUpNav]);
   // Install guide: a one-time pop-up after a new user finishes
   // account setup, showing how to install the app from the browser.
   // The prompt event is captured early (see useInstallPrompt), so
@@ -759,6 +774,14 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
   const upcomingEvents = events.filter(
     (e) => e.event_date >= today && e.is_done !== true,
   );
+  // Completed plans, newest first. They stay out of Coming up's list,
+  // but the pill pop-out and the expandable group under the list keep
+  // them one tap away, like the bucket lists' done items.
+  const doneEvents = events
+    .filter((e) => e.is_done === true)
+    .sort((a, b) =>
+      (b.done_at ?? b.event_date).localeCompare(a.done_at ?? a.event_date),
+    );
   const doneCount = items.filter((i) => i.status === "done").length;
 
   // Season-change moment: when the calendar season has moved on since the
@@ -1354,6 +1377,16 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
                 pill={
                   upcomingEvents.length > 0
                     ? `${upcomingEvents.length} coming up`
+                    : doneEvents.length > 0
+                      ? `${doneEvents.length} done`
+                      : undefined
+                }
+                onPillClick={
+                  upcomingEvents.length > 0 || doneEvents.length > 0
+                    ? () => {
+                        setShowComingUp(true);
+                        comingUpNav.open();
+                      }
                     : undefined
                 }
                 collapsed={isCollapsed("coming-up")}
@@ -1383,6 +1416,19 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
                         <EventCard key={e.id} event={e} refresh={load} />
                       ))}
                     </ul>
+                  )}
+                  {doneEvents.length > 0 && (
+                    <details className="mt-3">
+                      <summary className="cursor-pointer py-1 text-sm font-medium text-[var(--sage)]">
+                        ✓ Done together ({doneEvents.length}) · tap to
+                        expand
+                      </summary>
+                      <ul className="mt-2 space-y-2">
+                        {doneEvents.map((e) => (
+                          <EventCard key={e.id} event={e} refresh={load} />
+                        ))}
+                      </ul>
+                    </details>
                   )}
                 </>
               )}
@@ -2263,6 +2309,52 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
                 type="button"
                 onClick={() => seasonDoneNav.closeViaUi()}
                 className="rounded-full bg-[var(--accent)] px-5 py-2.5 text-sm font-semibold text-white"
+              >
+                Close
+              </button>
+            </div>
+          </DetailDialog>
+        )}
+        {/* The Coming up pop-out, opened from the count pill: the
+            upcoming plans first, then completed ones as memories. */}
+        {showComingUp && (
+          <DetailDialog
+            label="Coming up"
+            onClose={() => comingUpNav.closeViaUi()}
+          >
+            {upcomingEvents.length > 0 ? (
+              <>
+                <p className="text-sm text-[var(--dim)]">
+                  {upcomingEvents.length} coming up, soonest first.
+                </p>
+                <ul className="mt-3 space-y-2">
+                  {upcomingEvents.map((e) => (
+                    <EventCard key={e.id} event={e} refresh={load} />
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <p className="text-sm text-[var(--dim)]">
+                Nothing on the calendar right now.
+              </p>
+            )}
+            {doneEvents.length > 0 && (
+              <>
+                <h3 className="mt-5 text-sm font-semibold text-[var(--sage)]">
+                  ✓ Done together ({doneEvents.length})
+                </h3>
+                <ul className="mt-2 space-y-2">
+                  {doneEvents.map((e) => (
+                    <EventCard key={e.id} event={e} refresh={load} />
+                  ))}
+                </ul>
+              </>
+            )}
+            <div className="mt-4">
+              <button
+                type="button"
+                onClick={() => comingUpNav.closeViaUi()}
+                className="rounded-full bg-[var(--teal)] px-5 py-2.5 text-sm font-semibold text-[var(--bg)]"
               >
                 Close
               </button>
