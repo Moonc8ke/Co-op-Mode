@@ -67,7 +67,7 @@ import {
   useBackNavigation,
   useEdgeSwipeBack,
 } from "@/lib/back-nav";
-import { AddItemForm, CategorySection, ItemCard } from "./items";
+import { AddItemForm, CategorySection, DoneGroup, ItemCard } from "./items";
 import { AddEventForm, CalendarSection, EventCard } from "./calendar";
 import { CravingsSection } from "./cravings";
 import { CookedSection } from "./cooked";
@@ -243,6 +243,25 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [showAddSeasonal, addSeasonalNav]);
+  // The seasonal done pop-out: tapping the "N/M done" pill opens a
+  // scrollable list of the viewed season's completed wishes. Every
+  // other collection gets this from CategorySection; the seasonal
+  // section is hand-built, so it needs its own. Without it the pill
+  // was a plain badge and tapping it just toggled the section.
+  const [showSeasonDone, setShowSeasonDone] = useState(false);
+  const seasonDoneNav = useBackLayer(
+    "done-seasonal-home",
+    showSeasonDone,
+    () => setShowSeasonDone(false),
+  );
+  useEffect(() => {
+    if (!showSeasonDone) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") seasonDoneNav.closeViaUi();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showSeasonDone, seasonDoneNav]);
   // Install guide: a one-time pop-up after a new user finishes
   // account setup, showing how to install the app from the browser.
   // The prompt event is captured early (see useInstallPrompt), so
@@ -726,7 +745,12 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
     (i) => i.category === "seasonal" && i.season === viewSeason,
   );
   const seasonOpen = seasonItems.filter((i) => i.status === "idea");
-  const seasonDone = seasonItems.filter((i) => i.status === "done").length;
+  // Completed wishes, newest first — they read as memories, and each
+  // card shows the date it was checked off.
+  const seasonDoneItems = seasonItems
+    .filter((i) => i.status === "done")
+    .sort((a, b) => (b.done_at ?? "").localeCompare(a.done_at ?? ""));
+  const seasonDone = seasonDoneItems.length;
   const seasonPct =
     seasonItems.length === 0
       ? 0
@@ -1459,6 +1483,14 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
                     ? `${seasonDone}/${seasonItems.length} done`
                     : undefined
                 }
+                onPillClick={
+                  seasonDone > 0
+                    ? () => {
+                        setShowSeasonDone(true);
+                        seasonDoneNav.open();
+                      }
+                    : undefined
+                }
                 collapsed={isCollapsed("seasonal")}
                 onToggle={() => toggleSection("seasonal")}
               />
@@ -1548,6 +1580,13 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
                     <ItemCard key={i.id} item={i} refresh={load} />
                   ))}
                 </ul>
+              )}
+              {seasonDoneItems.length > 0 && (
+                <DoneGroup
+                  done={seasonDoneItems}
+                  label="Seasonal memories"
+                  refresh={load}
+                />
               )}
                 </>
               )}
@@ -2202,6 +2241,32 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
               onSaved={() => addSeasonalNav.closeViaUi()}
               onCancel={() => addSeasonalNav.closeViaUi()}
             />
+          </DetailDialog>
+        )}
+        {/* The seasonal done pop-out, opened from the count pill. */}
+        {showSeasonDone && (
+          <DetailDialog
+            label={`Done: ${viewSeason} bucket list`}
+            onClose={() => seasonDoneNav.closeViaUi()}
+          >
+            <p className="text-sm text-[var(--dim)]">
+              {seasonDoneItems.length} checked off — tap one to see its
+              details, or move it back to ideas.
+            </p>
+            <ul className="mt-3 space-y-2">
+              {seasonDoneItems.map((i) => (
+                <ItemCard key={i.id} item={i} refresh={load} />
+              ))}
+            </ul>
+            <div className="mt-4">
+              <button
+                type="button"
+                onClick={() => seasonDoneNav.closeViaUi()}
+                className="rounded-full bg-[var(--accent)] px-5 py-2.5 text-sm font-semibold text-white"
+              >
+                Close
+              </button>
+            </div>
           </DetailDialog>
         )}
       </main>

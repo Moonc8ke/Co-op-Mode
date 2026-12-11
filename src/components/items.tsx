@@ -312,7 +312,7 @@ function SeasonalLists({
   );
 }
 
-function DoneGroup({
+export function DoneGroup({
   done,
   label,
   refresh,
