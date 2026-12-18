@@ -12,7 +12,13 @@ import { createClient } from "@/lib/supabase/client";
 import { addMemory, deleteMemory, markMemoriesSeen, setMemoryEvent } from "@/lib/data";
 import { fmtFull, todayStr } from "@/lib/seasons";
 import type { CalEvent, Memory } from "@/lib/types";
-import { DetailDialog, EmptyNote, SectionHeader, sectionPanelStyle } from "./shared";
+import {
+  DetailDialog,
+  EmptyNote,
+  SectionHeader,
+  sectionPanelStyle,
+  useBodyScrollLock,
+} from "./shared";
 import { useBackLayer } from "@/lib/back-nav";
 
 const ROTATIONS = ["-rotate-2", "rotate-1", "-rotate-1", "rotate-2", "rotate-0"];
@@ -274,6 +280,10 @@ export function ScrapbookSection({
     setSelected(null),
   );
 
+  // The enlarged memory is its own overlay (not a DetailDialog), so it
+  // takes the same background scroll lock while open.
+  useBodyScrollLock(selected !== null);
+
   const addNav = useBackLayer("add-memory", showAdd, () => setShowAdd(false));
 
   // Land with the add pop-out open when the home scrapbook tile asked
@@ -475,11 +485,11 @@ export function ScrapbookSection({
           role="dialog"
           aria-modal="true"
           aria-label="Memory, enlarged"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center overscroll-contain bg-black/70 p-4"
           onClick={() => viewerNav.closeViaUi()}
         >
           <div
-            className="tape pop-in relative max-h-full w-full max-w-md overflow-auto bg-white p-3 pb-4 shadow-xl"
+            className="tape pop-in relative max-h-full w-full max-w-md overflow-auto overscroll-contain bg-white p-3 pb-4 shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
             {selected.image_url ? (

@@ -375,6 +375,79 @@ export function EmptyNote({ text }: { text: string }) {
   );
 }
 
+/** Body scroll lock for pop-outs. While any drawer/dialog is open the
+ * page behind it must not scroll: without this, scrolling to the end
+ * of a pop-out chains into the background (Andrew hit this in the
+ * event drawer). overflow:hidden alone is not enough on iOS Safari,
+ * which keeps scrolling the page behind a fixed overlay, so the body
+ * is pinned with position:fixed at the current scroll offset and the
+ * offset is restored on close, landing the page exactly where it was.
+ * Reference-counted, so stacked pop-outs (e.g. a rating pop-out over
+ * a detail drawer) keep the lock until the last one closes. */
+let scrollLockCount = 0;
+let savedScrollY = 0;
+let savedBodyStyles: {
+  position: string;
+  top: string;
+  left: string;
+  right: string;
+  width: string;
+  overflow: string;
+  paddingRight: string;
+} | null = null;
+
+function lockBodyScroll() {
+  scrollLockCount += 1;
+  if (scrollLockCount > 1) return;
+  const body = document.body;
+  savedScrollY = window.scrollY;
+  savedBodyStyles = {
+    position: body.style.position,
+    top: body.style.top,
+    left: body.style.left,
+    right: body.style.right,
+    width: body.style.width,
+    overflow: body.style.overflow,
+    paddingRight: body.style.paddingRight,
+  };
+  // Keep the layout from jumping sideways when the scrollbar vanishes.
+  const scrollbarWidth =
+    window.innerWidth - document.documentElement.clientWidth;
+  if (scrollbarWidth > 0) {
+    body.style.paddingRight = `${scrollbarWidth}px`;
+  }
+  body.style.position = "fixed";
+  body.style.top = `-${savedScrollY}px`;
+  body.style.left = "0";
+  body.style.right = "0";
+  body.style.width = "100%";
+  body.style.overflow = "hidden";
+}
+
+function unlockBodyScroll() {
+  scrollLockCount = Math.max(0, scrollLockCount - 1);
+  if (scrollLockCount > 0 || !savedBodyStyles) return;
+  const body = document.body;
+  body.style.position = savedBodyStyles.position;
+  body.style.top = savedBodyStyles.top;
+  body.style.left = savedBodyStyles.left;
+  body.style.right = savedBodyStyles.right;
+  body.style.width = savedBodyStyles.width;
+  body.style.overflow = savedBodyStyles.overflow;
+  body.style.paddingRight = savedBodyStyles.paddingRight;
+  savedBodyStyles = null;
+  window.scrollTo(0, savedScrollY);
+}
+
+/** Lock the background page while `active` (a pop-out is open). */
+export function useBodyScrollLock(active: boolean) {
+  useEffect(() => {
+    if (!active) return;
+    lockBodyScroll();
+    return unlockBodyScroll;
+  }, [active]);
+}
+
 /** Shared bottom-sheet / centered dialog shell used by the detail pop-outs. */
 export function DetailDialog({
   label,
@@ -385,16 +458,17 @@ export function DetailDialog({
   onClose: () => void;
   children: ReactNode;
 }) {
+  useBodyScrollLock(true);
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label={label}
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center overscroll-contain bg-black/60 p-0 sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
-        className="pop-in max-h-[92vh] w-full max-w-md overflow-auto rounded-t-[1.4rem] border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xl sm:rounded-[1.4rem]"
+        className="pop-in max-h-[92vh] w-full max-w-md overflow-auto overscroll-contain rounded-t-[1.4rem] border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xl sm:rounded-[1.4rem]"
         onClick={(e) => e.stopPropagation()}
       >
         {children}
