@@ -128,8 +128,29 @@ export interface DinnerProposal {
   space_id: string | null;
 }
 
+/** One thing you want to do inside an event (migration 0023):
+ * a hike, a restaurant, a scenic drive on a trip. Done plans stay
+ * attached to the event as a record of what you actually did. */
+export interface EventPlan {
+  id: number;
+  event_id: number;
+  title: string;
+  note: string;
+  is_done: boolean;
+  done_by: Person | null;
+  done_at: string | null;
+  created_by: Person | null;
+  /** The Relationship Space this row belongs to (migration 0007). */
+  space_id: string | null;
+  created_at: string;
+}
+
 export interface Memory {
   id: number;
+  /** The event this photo belongs to, when linked to one
+   * (migration 0023). Null for unlinked photos; missing on rows
+   * read before the migration ran, which the app treats as null. */
+  event_id?: number | null;
   caption: string;
   memory_date: string; // YYYY-MM-DD
   /** Public URL of the photo, or null when the memory was imported from a

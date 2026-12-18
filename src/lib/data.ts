@@ -7,6 +7,7 @@ import type {
   Craving,
   CravingKind,
   DinnerProposal,
+  EventPlan,
   DishRating,
   Feedback,
   FeedbackKind,
@@ -494,6 +495,7 @@ function memoryFromRow(
     caption: (row.caption as string) ?? "",
     memory_date: row.memory_date as string,
     space_id: (row.space_id as string | null) ?? null,
+    event_id: (row.event_id as number | null) ?? null,
     image_url: signedUrl,
     mime_type: (row.mime_type as string | null) ?? null,
     created_at: row.created_at as string,
@@ -1506,7 +1508,7 @@ export async function preparePhoto(
 
 export async function addMemory(
   supabase: SupabaseClient,
-  args: { caption: string; memory_date: string; file: File },
+  args: { caption: string; memory_date: string; file: File; event_id?: number | null },
 ): Promise<number> {
   if (!args.file.type.startsWith("image/")) {
     throw new Error("Only image uploads are supported.");
@@ -1527,21 +1529,35 @@ export async function addMemory(
     .from(SCRAPBOOK_BUCKET)
     .upload(path, blob, { contentType: mimeType, upsert: false });
   if (uploadError) throw uploadError;
-  const { data, error } = await supabase
+  const row: Record<string, unknown> = {
+    caption: args.caption.trim(),
+    memory_date: args.memory_date,
+    storage_path: path,
+    mime_type: mimeType,
+    space_id: spaceId,
+  };
+  // Only sent when a link was picked, so adding a photo keeps
+  // working before migration 0023 adds the column.
+  if (args.event_id != null) row.event_id = args.event_id;
+  let { data, error } = await supabase
     .from("memories")
-    .insert({
-      caption: args.caption.trim(),
-      memory_date: args.memory_date,
-      storage_path: path,
-      mime_type: mimeType,
-      space_id: spaceId,
-    })
+    .insert(row)
     .select("id")
     .single();
-  if (error) {
+  if (error && args.event_id != null && /event_id/.test(error.message ?? "")) {
+    // Migration 0023 hasn't run yet: save the photo unlinked
+    // rather than failing the whole add.
+    delete row.event_id;
+    ({ data, error } = await supabase
+      .from("memories")
+      .insert(row)
+      .select("id")
+      .single());
+  }
+  if (error || !data) {
     // Don't leave an orphaned file behind if the row didn't save.
     await supabase.storage.from(SCRAPBOOK_BUCKET).remove([path]);
-    throw error;
+    throw error ?? new Error("That photo didn't save. Please try again.");
   }
   return data.id as number;
 }
@@ -1619,6 +1635,95 @@ export async function markMemoriesSeen(
   } catch {
     // Best-effort only; see above.
   }
+}
+
+/* ---------------- Trip plans inside events (migration 0023) ---------------- */
+
+/** Every trip plan in the space, oldest first within each event.
+ * Never throws: when the table is not there yet (migration 0023
+ * not run) it returns null, the signal for the event detail to
+ * show its short "needs a quick database update" note instead of
+ * the plans list. An empty array means the table exists and there
+ * are simply no plans yet. */
+export async function listEventPlans(
+  supabase: SupabaseClient,
+): Promise<EventPlan[] | null> {
+  try {
+    const spaceId = await getMySpaceId(supabase);
+    if (!spaceId) return [];
+    const { data, error } = await supabase
+      .from("event_plans")
+      .select("*")
+      .eq("space_id", spaceId)
+      .order("event_id", { ascending: true })
+      .order("id", { ascending: true });
+    if (error) return null;
+    return (data ?? []) as EventPlan[];
+  } catch {
+    return null;
+  }
+}
+
+export async function addEventPlan(
+  supabase: SupabaseClient,
+  args: { event_id: number; title: string; note?: string; created_by: Person | null },
+): Promise<number> {
+  const { data, error } = await supabase
+    .from("event_plans")
+    .insert({
+      event_id: args.event_id,
+      title: args.title.trim(),
+      note: (args.note ?? "").trim(),
+      is_done: false,
+      created_by: args.created_by,
+      space_id: await getMySpaceId(supabase),
+    })
+    .select("id")
+    .single();
+  if (error) throw error;
+  return data.id as number;
+}
+
+/** Checks a trip plan off (or puts it back). Checking off stamps
+ * done_by and done_at; undoing clears both. */
+export async function setEventPlanDone(
+  supabase: SupabaseClient,
+  id: number,
+  done: boolean,
+  doneBy: Person | null,
+): Promise<void> {
+  const { error } = await supabase
+    .from("event_plans")
+    .update({
+      is_done: done,
+      done_by: done ? doneBy : null,
+      done_at: done ? new Date().toISOString() : null,
+    })
+    .eq("id", id);
+  if (error) throw error;
+}
+
+export async function deleteEventPlan(
+  supabase: SupabaseClient,
+  id: number,
+): Promise<void> {
+  const { error } = await supabase.from("event_plans").delete().eq("id", id);
+  if (error) throw error;
+}
+
+/** Links a scrapbook photo to an event, or unlinks it with null
+ * (migration 0023). Throws when the column is not there yet; the
+ * caller shows the plain-language migration note. */
+export async function setMemoryEvent(
+  supabase: SupabaseClient,
+  memoryId: number,
+  eventId: number | null,
+): Promise<void> {
+  const { error } = await supabase
+    .from("memories")
+    .update({ event_id: eventId })
+    .eq("id", memoryId);
+  if (error) throw error;
 }
 
 /* ---------------- Feedback (migration 0017) ---------------- */

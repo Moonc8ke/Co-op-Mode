@@ -9,9 +9,9 @@ import {
   type FormEvent,
 } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { addMemory, deleteMemory, markMemoriesSeen } from "@/lib/data";
+import { addMemory, deleteMemory, markMemoriesSeen, setMemoryEvent } from "@/lib/data";
 import { fmtFull, todayStr } from "@/lib/seasons";
-import type { Memory } from "@/lib/types";
+import type { CalEvent, Memory } from "@/lib/types";
 import { DetailDialog, EmptyNote, SectionHeader, sectionPanelStyle } from "./shared";
 import { useBackLayer } from "@/lib/back-nav";
 
@@ -59,6 +59,7 @@ function groupByMonth(memories: Memory[]): MonthGroup[] {
 
 export function ScrapbookSection({
   memories,
+  events = [],
   // The photos the signed-in user has already seen fade in (from
   // the memory_views table, migration 0020), loaded with the
   // memories. Null means the seen table is not there yet or the
@@ -73,6 +74,9 @@ export function ScrapbookSection({
   onAutoOpenAddConsumed,
 }: {
   memories: Memory[];
+  /** Calendar events a photo can be linked to (migration 0023).
+   * Empty when the caller doesn't pass them; linking UI hides. */
+  events?: CalEvent[];
   seenMemoryIds: ReadonlySet<number> | null;
   refresh: () => void;
   autoOpenAdd?: boolean;
@@ -317,6 +321,12 @@ export function ScrapbookSection({
   }, [showAdd, addNav]);
 
   const rotations = useMemo(() => ROTATIONS, []);
+  // Linked event name by id (migration 0023), for the label on a
+  // photo and in the enlarged viewer.
+  const eventNameById = useMemo(
+    () => new Map(events.map((e) => [e.id, e.title])),
+    [events],
+  );
   const monthGroups = useMemo(() => groupByMonth(memories), [memories]);
 
   return (
@@ -418,6 +428,11 @@ export function ScrapbookSection({
                     <p className="px-1 text-xs text-stone-500">
                       {fmtFull(m.memory_date)}
                     </p>
+                    {m.event_id != null && eventNameById.has(m.event_id) && (
+                      <p className="px-1 text-xs font-medium text-stone-500">
+                        🗓️ {eventNameById.get(m.event_id)}
+                      </p>
+                    )}
                   </button>
                 ))}
               </div>
@@ -444,6 +459,7 @@ export function ScrapbookSection({
       {showAdd && (
         <DetailDialog label="Add a memory" onClose={() => addNav.closeViaUi()}>
           <MemoryAddForm
+            events={events}
             onSaved={(id) => {
               markFresh(id);
               refresh();
@@ -490,7 +506,20 @@ export function ScrapbookSection({
             </p>
             <p className="px-1 text-sm text-stone-500">
               {fmtFull(selected.memory_date)}
+              {selected.event_id != null &&
+                eventNameById.has(selected.event_id) &&
+                ` · 🗓️ ${eventNameById.get(selected.event_id)}`}
             </p>
+            {events.length > 0 && (
+              <MemoryEventLink
+                memory={selected}
+                events={events}
+                onChanged={(eventId) => {
+                  setSelected({ ...selected, event_id: eventId });
+                  refresh();
+                }}
+              />
+            )}
             <div className="mt-3 flex gap-2 px-1">
               <button
                 type="button"
@@ -521,9 +550,11 @@ export function ScrapbookSection({
  * scrapbook is a button too. onSaved gets the new memory's id, so the
  * caller can mark it fresh for the once-only develop animation. */
 function MemoryAddForm({
+  events = [],
   onSaved,
   onCancel,
 }: {
+  events?: CalEvent[];
   onSaved: (id: number) => void;
   onCancel?: () => void;
 }) {
@@ -533,6 +564,9 @@ function MemoryAddForm({
   const [preview, setPreview] = useState<string | null>(null);
   const [caption, setCaption] = useState("");
   const [date, setDate] = useState(todayStr());
+  // Optional link to a calendar event (migration 0023), e.g. the
+  // trip this photo came from. "" means no link.
+  const [eventId, setEventId] = useState("");
   const [formError, setFormError] = useState("");
   const [pending, setPending] = useState(false);
 
@@ -554,6 +588,7 @@ function MemoryAddForm({
         caption: caption.trim(),
         memory_date: date,
         file,
+        event_id: eventId ? Number(eventId) : null,
       });
       setFile(null);
       setPreview(null);
@@ -652,6 +687,30 @@ function MemoryAddForm({
               </button>
             )}
           </div>
+          {events.length > 0 && (
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <label
+                htmlFor="memory-event"
+                className="text-sm text-[var(--dim)]"
+              >
+                Link to a plan (optional)
+              </label>
+              <select
+                id="memory-event"
+                aria-label="Link this photo to a calendar plan (optional)"
+                value={eventId}
+                onChange={(e) => setEventId(e.target.value)}
+                className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-base"
+              >
+                <option value="">No link</option>
+                {[...events].reverse().map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.title} — {fmtFull(e.event_date)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <p className="mt-1.5 text-xs text-[var(--dim)]">
             Big phone photos are shrunk a little so they save fast. JPG and
             PNG work best.
@@ -662,5 +721,71 @@ function MemoryAddForm({
         <p className="mt-2 text-sm text-[var(--rose)]">{formError}</p>
       )}
     </form>
+  );
+}
+
+/** Link (or unlink) an existing scrapbook photo to a calendar
+ * event, from the enlarged viewer (migration 0023). Saving is
+ * immediate on pick. When the column is not there yet, it says so
+ * plainly instead of showing the database error. */
+function MemoryEventLink({
+  memory,
+  events,
+  onChanged,
+}: {
+  memory: Memory;
+  events: CalEvent[];
+  onChanged: (eventId: number | null) => void;
+}) {
+  const supabase = createClient();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function pick(value: string) {
+    const eventId = value ? Number(value) : null;
+    setBusy(true);
+    setError("");
+    try {
+      await setMemoryEvent(supabase, memory.id, eventId);
+      onChanged(eventId);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "";
+      if (/event_id/.test(msg)) {
+        setError(
+          "Linking photos needs a quick database update first — please run migration 0023 in the Supabase SQL Editor, then try again.",
+        );
+      } else {
+        setError("That didn't save. Please try again.");
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mt-3 px-1">
+      <label
+        htmlFor="memory-event-link"
+        className="text-sm font-medium text-stone-700"
+      >
+        🗓️ Linked plan
+      </label>
+      <select
+        id="memory-event-link"
+        aria-label="Link this photo to a calendar plan"
+        value={memory.event_id != null ? String(memory.event_id) : ""}
+        disabled={busy}
+        onChange={(e) => void pick(e.target.value)}
+        className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-base text-stone-800 disabled:opacity-40"
+      >
+        <option value="">No link</option>
+        {[...events].reverse().map((e) => (
+          <option key={e.id} value={e.id}>
+            {e.title} — {fmtFull(e.event_date)}
+          </option>
+        ))}
+      </select>
+      {error && <p className="mt-1.5 text-sm text-[#be6a7a]">{error}</p>}
+    </div>
   );
 }

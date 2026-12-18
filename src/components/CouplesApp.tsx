@@ -21,6 +21,7 @@ import {
   listCravings,
   listDinnerProposals,
   listDishRatings,
+  listEventPlans,
   listEvents,
   listGroceryItems,
   listItems,
@@ -50,6 +51,7 @@ import type {
   CookedDish,
   Craving,
   DinnerProposal,
+  EventPlan,
   DishRating,
   Feedback,
   GroceryItem,
@@ -183,6 +185,9 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
   // Star ratings on Places to Try (migration 0021), loaded with
   // the rest of the data like dish ratings.
   const [placeRatings, setPlaceRatings] = useState<PlaceRating[]>([]);
+  // Trip plans inside events (migration 0023). Null means the
+  // table is not there yet; the event detail shows a short note.
+  const [eventPlans, setEventPlans] = useState<EventPlan[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [view, setView] = useState<View>("home");
@@ -394,6 +399,7 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
         cookedData,
         ratingsData,
         placeRatingsData,
+        eventPlansData,
       ] = await Promise.all([
         listItems(supabase),
         listEvents(supabase),
@@ -408,6 +414,9 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
         listCookedDishes(supabase),
         listDishRatings(supabase),
         listPlaceRatings(supabase),
+        // Never throws (null when migration 0023 has not run), so
+        // it cannot fail the whole Promise.all load.
+        listEventPlans(supabase),
       ]);
       setItems(itemsData);
       setEvents(eventsData);
@@ -420,6 +429,7 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
       setCookedDishes(cookedData);
       setDishRatings(ratingsData);
       setPlaceRatings(placeRatingsData);
+      setEventPlans(eventPlansData);
       setLoadError("");
     } catch {
       setLoadError("Something didn't load. Please try again.");
@@ -997,7 +1007,19 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
       },
       {
         id: "coming-up",
-        el: <CalendarSection events={events} refresh={load} />,
+        el: (
+          <CalendarSection
+            events={events}
+            plans={eventPlans}
+            me={me}
+            memories={memories}
+            onOpenScrapbook={() => {
+              setView("scrapbook");
+              scrapbookNav.open();
+            }}
+            refresh={load}
+          />
+        ),
       },
       {
         id: "collection-longterm",
@@ -1413,7 +1435,18 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
                   ) : (
                     <ul className="mt-3 space-y-2">
                       {upcomingEvents.map((e) => (
-                        <EventCard key={e.id} event={e} refresh={load} />
+                        <EventCard
+                          key={e.id}
+                          event={e}
+                          plans={eventPlans}
+                          me={me}
+                          memories={memories}
+                          onOpenScrapbook={() => {
+                            setView("scrapbook");
+                            scrapbookNav.open();
+                          }}
+                          refresh={load}
+                        />
                       ))}
                     </ul>
                   )}
@@ -1425,7 +1458,18 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
                       </summary>
                       <ul className="mt-2 space-y-2">
                         {doneEvents.map((e) => (
-                          <EventCard key={e.id} event={e} refresh={load} />
+                          <EventCard
+                          key={e.id}
+                          event={e}
+                          plans={eventPlans}
+                          me={me}
+                          memories={memories}
+                          onOpenScrapbook={() => {
+                            setView("scrapbook");
+                            scrapbookNav.open();
+                          }}
+                          refresh={load}
+                        />
                         ))}
                       </ul>
                     </details>
@@ -2115,6 +2159,7 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
             </header>
             <ScrapbookSection
               memories={memories}
+              events={events}
               seenMemoryIds={seenMemoryIds}
               refresh={load}
               autoOpenAdd={scrapbookAddRequest}
@@ -2329,7 +2374,18 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
                 </p>
                 <ul className="mt-3 space-y-2">
                   {upcomingEvents.map((e) => (
-                    <EventCard key={e.id} event={e} refresh={load} />
+                    <EventCard
+                          key={e.id}
+                          event={e}
+                          plans={eventPlans}
+                          me={me}
+                          memories={memories}
+                          onOpenScrapbook={() => {
+                            setView("scrapbook");
+                            scrapbookNav.open();
+                          }}
+                          refresh={load}
+                        />
                   ))}
                 </ul>
               </>
@@ -2345,7 +2401,18 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
                 </h3>
                 <ul className="mt-2 space-y-2">
                   {doneEvents.map((e) => (
-                    <EventCard key={e.id} event={e} refresh={load} />
+                    <EventCard
+                          key={e.id}
+                          event={e}
+                          plans={eventPlans}
+                          me={me}
+                          memories={memories}
+                          onOpenScrapbook={() => {
+                            setView("scrapbook");
+                            scrapbookNav.open();
+                          }}
+                          refresh={load}
+                        />
                   ))}
                 </ul>
               </>

@@ -2,17 +2,35 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { addEvent, deleteEvent, setEventDone, updateEvent } from "@/lib/data";
+import {
+  addEvent,
+  addEventPlan,
+  deleteEvent,
+  deleteEventPlan,
+  setEventDone,
+  setEventPlanDone,
+  updateEvent,
+} from "@/lib/data";
 import { countdownLabel, fmtDay, fmtFull, relDay, todayStr } from "@/lib/seasons";
-import type { CalEvent } from "@/lib/types";
+import type { CalEvent, EventPlan, Memory, Person } from "@/lib/types";
 import { DetailDialog, EmptyNote, SectionHeader, sectionPanelStyle } from "./shared";
 import { useBackLayer } from "@/lib/back-nav";
 
 export function CalendarSection({
   events,
+  plans,
+  me,
+  memories,
+  onOpenScrapbook,
   refresh,
 }: {
   events: CalEvent[];
+  /** Trip plans for every event (migration 0023). Null means the
+   * table is not there yet; the event detail says so plainly. */
+  plans: EventPlan[] | null;
+  me: Person | null;
+  memories: Memory[];
+  onOpenScrapbook: () => void;
   refresh: () => void;
 }) {
   const today = todayStr();
@@ -75,7 +93,7 @@ export function CalendarSection({
       ) : (
         <ul className="mt-3 space-y-2">
           {upcoming.map((e) => (
-            <EventCard key={e.id} event={e} refresh={refresh} />
+            <EventCard key={e.id} event={e} plans={plans} me={me} memories={memories} onOpenScrapbook={onOpenScrapbook} refresh={refresh} />
           ))}
         </ul>
       )}
@@ -98,7 +116,7 @@ export function CalendarSection({
           </summary>
           <ul className="mt-2 space-y-2">
             {[...done].reverse().map((e) => (
-              <EventCard key={e.id} event={e} refresh={refresh} />
+              <EventCard key={e.id} event={e} plans={plans} me={me} memories={memories} onOpenScrapbook={onOpenScrapbook} refresh={refresh} />
             ))}
           </ul>
         </details>
@@ -136,10 +154,22 @@ export function CalendarSection({
 export function EventCard({
   event,
   past,
+  plans,
+  me,
+  memories,
+  onOpenScrapbook,
   refresh,
 }: {
   event: CalEvent;
   past?: boolean;
+  /** Trip plans for every event (migration 0023), filtered to this
+   * event in the detail. Null = table not there yet. Optional so
+   * older call sites keep working; they just show no plans. */
+  plans?: EventPlan[] | null;
+  me?: Person | null;
+  /** Scrapbook photos, for the linked-photos strip in the detail. */
+  memories?: Memory[];
+  onOpenScrapbook?: () => void;
   refresh: () => void;
 }) {
   const supabase = createClient();
@@ -547,6 +577,23 @@ export function EventCard({
           )}
 
           {!editing && (
+            <TripPlans
+              event={event}
+              plans={plans === undefined ? [] : plans}
+              me={me ?? null}
+              refresh={refresh}
+            />
+          )}
+
+          {!editing && memories && (
+            <LinkedPhotos
+              event={event}
+              memories={memories}
+              onOpenScrapbook={onOpenScrapbook}
+            />
+          )}
+
+          {!editing && (
           <div className="mt-4 flex flex-wrap gap-2">
             <button
               type="button"
@@ -735,5 +782,274 @@ export function AddEventForm({
       </label>
       {error && <p className="mt-2 text-sm text-[var(--rose)]">{error}</p>}
     </form>
+  );
+}
+
+/** The trip-planning layer inside an event (migration 0023):
+ * things you want to do on the trip, added by either partner,
+ * checked off as you do them, and kept on the event afterward as
+ * a record. plans is null when the table is not there yet — then
+ * this shows a short plain-language note instead of failing. */
+function TripPlans({
+  event,
+  plans,
+  me,
+  refresh,
+}: {
+  event: CalEvent;
+  plans: EventPlan[] | null;
+  me: Person | null;
+  refresh: () => void;
+}) {
+  const supabase = createClient();
+  const [title, setTitle] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [confirmingId, setConfirmingId] = useState<number | null>(null);
+
+  const mine = (plans ?? []).filter((pl) => pl.event_id === event.id);
+  const open = mine.filter((pl) => pl.is_done !== true);
+  const done = mine.filter((pl) => pl.is_done === true);
+
+  async function add(e: FormEvent) {
+    e.preventDefault();
+    if (!title.trim() || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await addEventPlan(supabase, {
+        event_id: event.id,
+        title: title.trim(),
+        note: note.trim(),
+        created_by: me,
+      });
+      setTitle("");
+      setNote("");
+      refresh();
+    } catch {
+      setError("That didn't save. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function toggle(plan: EventPlan) {
+    setBusy(true);
+    setError("");
+    try {
+      await setEventPlanDone(supabase, plan.id, plan.is_done !== true, me);
+      refresh();
+    } catch {
+      setError("That didn't save. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(plan: EventPlan) {
+    setBusy(true);
+    setError("");
+    try {
+      await deleteEventPlan(supabase, plan.id);
+      setConfirmingId(null);
+      refresh();
+    } catch {
+      setError("That didn't delete. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function planRow(plan: EventPlan) {
+    const isDone = plan.is_done === true;
+    const isLink = /^https?:\/\//i.test(plan.note.trim());
+    return (
+      <li
+        key={plan.id}
+        className="flex items-start gap-2 rounded-xl bg-[var(--surface)] p-2.5"
+      >
+        <input
+          type="checkbox"
+          checked={isDone}
+          disabled={busy}
+          onChange={() => void toggle(plan)}
+          aria-label={`Mark “${plan.title}” ${isDone ? "not done" : "done"}`}
+          className="mt-0.5 h-5 w-5 shrink-0"
+          style={{ accentColor: "var(--teal)" }}
+        />
+        <span className="min-w-0 flex-1">
+          <span
+            className={`block text-base ${isDone ? "text-[var(--dim)] line-through decoration-2" : ""}`}
+          >
+            {plan.title}
+          </span>
+          {plan.note &&
+            (isLink ? (
+              <a
+                href={plan.note.trim()}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-0.5 block break-all text-sm font-medium text-[var(--teal)] underline"
+              >
+                {plan.note.trim()}
+              </a>
+            ) : (
+              <span className="mt-0.5 block text-sm text-[var(--dim)]">
+                {plan.note}
+              </span>
+            ))}
+          <span className="mt-0.5 block text-xs text-[var(--dim)]">
+            {isDone && plan.done_by
+              ? `✓ Done by ${plan.done_by}`
+              : plan.created_by
+                ? `Added by ${plan.created_by}`
+                : ""}
+          </span>
+        </span>
+        {confirmingId === plan.id ? (
+          <span className="flex shrink-0 gap-1">
+            <button
+              type="button"
+              aria-label={`Confirm delete “${plan.title}”`}
+              onClick={() => void remove(plan)}
+              disabled={busy}
+              className="rounded-full bg-[var(--rose)] px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-40"
+            >
+              Delete
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmingId(null)}
+              className="rounded-full border border-[var(--border)] px-3 py-1.5 text-sm"
+            >
+              Keep
+            </button>
+          </span>
+        ) : (
+          <button
+            type="button"
+            aria-label={`Delete “${plan.title}”`}
+            onClick={() => setConfirmingId(plan.id)}
+            className="shrink-0 rounded-full px-2 py-1.5 text-[var(--dim)]"
+          >
+            ✕
+          </button>
+        )}
+      </li>
+    );
+  }
+
+  return (
+    <div className="mt-3 rounded-xl bg-[var(--bg)] p-3">
+      <div className="flex items-baseline justify-between gap-2">
+        <h4 className="text-xs font-semibold uppercase tracking-wide text-[var(--dim)]">
+          🧳 Trip plans
+        </h4>
+        {mine.length > 0 && (
+          <span className="text-xs font-semibold text-[var(--teal)]">
+            {done.length}/{mine.length} done
+          </span>
+        )}
+      </div>
+      {plans === null ? (
+        <p className="mt-1.5 text-sm text-[var(--dim)]">
+          Trip plans need a quick database update first — please run
+          migration 0023 in the Supabase SQL Editor, then reopen this
+          plan.
+        </p>
+      ) : (
+        <>
+          {mine.length === 0 ? (
+            <p className="mt-1.5 text-sm text-[var(--dim)]">
+              Nothing here yet. Add the things you want to do — a hike,
+              a restaurant, a scenic drive.
+            </p>
+          ) : (
+            <ul className="mt-2 space-y-2">
+              {open.map(planRow)}
+              {done.map(planRow)}
+            </ul>
+          )}
+          <form onSubmit={add} className="mt-3 space-y-2">
+            <input
+              aria-label="New trip plan"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Add something to do…"
+              className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-base"
+            />
+            <div className="flex gap-2">
+              <input
+                aria-label="Trip plan note or link (optional)"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="Note or link (optional)"
+                className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm"
+              />
+              <button
+                type="submit"
+                disabled={!title.trim() || busy}
+                className="shrink-0 rounded-full bg-[var(--teal)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
+              >
+                {busy ? "Adding…" : "Add"}
+              </button>
+            </div>
+          </form>
+        </>
+      )}
+      {error && <p className="mt-2 text-sm text-[var(--rose)]">{error}</p>}
+    </div>
+  );
+}
+
+/** Scrapbook photos linked to this event (migration 0023), as a
+ * thumbnail strip in the event detail. Tapping one opens the
+ * scrapbook. Hidden entirely when nothing is linked, so events
+ * without photos look exactly as before. */
+function LinkedPhotos({
+  event,
+  memories,
+  onOpenScrapbook,
+}: {
+  event: CalEvent;
+  memories: Memory[];
+  onOpenScrapbook?: () => void;
+}) {
+  const linked = memories.filter((m) => m.event_id === event.id);
+  if (linked.length === 0) return null;
+  return (
+    <div className="mt-3 rounded-xl bg-[var(--bg)] p-3">
+      <h4 className="text-xs font-semibold uppercase tracking-wide text-[var(--dim)]">
+        📸 Photos from this plan
+      </h4>
+      <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4">
+        {linked.map((m) => (
+          <button
+            key={m.id}
+            type="button"
+            onClick={onOpenScrapbook}
+            aria-label={`Open scrapbook photo: ${m.caption || fmtFull(m.memory_date)}`}
+            className="overflow-hidden rounded-lg bg-white p-1 shadow-sm"
+          >
+            {m.image_url ? (
+              <img
+                src={m.image_url}
+                alt={m.caption || `Photo from ${fmtFull(m.memory_date)}`}
+                className="aspect-square w-full rounded object-cover"
+                loading="lazy"
+              />
+            ) : (
+              <span className="flex aspect-square w-full items-center justify-center bg-stone-100 text-2xl">
+                🖼️
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
+      <p className="mt-1.5 text-xs text-[var(--dim)]">
+        Tap a photo to open the scrapbook.
+      </p>
+    </div>
   );
 }
