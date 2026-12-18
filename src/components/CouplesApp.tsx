@@ -208,6 +208,15 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
     view === "scrapbook",
     () => setView("home"),
   );
+  // A linked photo tapped inside an event: land in the scrapbook
+  // with that exact photo's viewer open. Consumed by the scrapbook
+  // on mount, like the auto-open-add request below.
+  const [focusMemoryId, setFocusMemoryId] = useState<number | null>(null);
+  function openLinkedPhoto(memory: Memory) {
+    setFocusMemoryId(memory.id);
+    setView("scrapbook");
+    scrapbookNav.open();
+  }
   // The invite pop-out is a back layer too, so the system back
   // gesture and an edge swipe close it like the other pop-outs.
   const inviteNav = useBackLayer("invite", inviteOpen, () =>
@@ -1013,10 +1022,7 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
             plans={eventPlans}
             me={me}
             memories={memories}
-            onOpenScrapbook={() => {
-              setView("scrapbook");
-              scrapbookNav.open();
-            }}
+            onOpenPhoto={openLinkedPhoto}
             refresh={load}
           />
         ),
@@ -1441,10 +1447,7 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
                           plans={eventPlans}
                           me={me}
                           memories={memories}
-                          onOpenScrapbook={() => {
-                            setView("scrapbook");
-                            scrapbookNav.open();
-                          }}
+                          onOpenPhoto={openLinkedPhoto}
                           refresh={load}
                         />
                       ))}
@@ -1464,10 +1467,7 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
                           plans={eventPlans}
                           me={me}
                           memories={memories}
-                          onOpenScrapbook={() => {
-                            setView("scrapbook");
-                            scrapbookNav.open();
-                          }}
+                          onOpenPhoto={openLinkedPhoto}
                           refresh={load}
                         />
                         ))}
@@ -2164,6 +2164,8 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
               refresh={load}
               autoOpenAdd={scrapbookAddRequest}
               onAutoOpenAddConsumed={() => setScrapbookAddRequest(false)}
+              focusMemoryId={focusMemoryId}
+              onFocusConsumed={() => setFocusMemoryId(null)}
             />
             <p className="mt-10 text-center">
               <button
@@ -2380,10 +2382,7 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
                           plans={eventPlans}
                           me={me}
                           memories={memories}
-                          onOpenScrapbook={() => {
-                            setView("scrapbook");
-                            scrapbookNav.open();
-                          }}
+                          onOpenPhoto={openLinkedPhoto}
                           refresh={load}
                         />
                   ))}
@@ -2407,10 +2406,7 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
                           plans={eventPlans}
                           me={me}
                           memories={memories}
-                          onOpenScrapbook={() => {
-                            setView("scrapbook");
-                            scrapbookNav.open();
-                          }}
+                          onOpenPhoto={openLinkedPhoto}
                           refresh={load}
                         />
                   ))}

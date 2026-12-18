@@ -78,6 +78,10 @@ export function ScrapbookSection({
   // so opening the scrapbook normally never auto-opens it.
   autoOpenAdd = false,
   onAutoOpenAddConsumed,
+  // A linked photo tapped inside an event: open that exact photo's
+  // viewer on landing. Consumed on mount, like autoOpenAdd.
+  focusMemoryId = null,
+  onFocusConsumed,
 }: {
   memories: Memory[];
   /** Calendar events a photo can be linked to (migration 0023).
@@ -87,6 +91,8 @@ export function ScrapbookSection({
   refresh: () => void;
   autoOpenAdd?: boolean;
   onAutoOpenAddConsumed?: () => void;
+  focusMemoryId?: number | null;
+  onFocusConsumed?: () => void;
 }) {
   const supabase = createClient();
   const [selected, setSelected] = useState<Memory | null>(null);
@@ -294,6 +300,21 @@ export function ScrapbookSection({
       setShowAdd(true);
       addNav.open();
       onAutoOpenAddConsumed?.();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Land on the exact photo a linked thumbnail in an event pointed
+  // at, viewer open. Runs once per scrapbook visit; the request is
+  // consumed either way so a later plain visit opens normally.
+  useEffect(() => {
+    if (focusMemoryId != null) {
+      const target = memories.find((m) => m.id === focusMemoryId);
+      if (target) {
+        setSelected(target);
+        viewerNav.open();
+      }
+      onFocusConsumed?.();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

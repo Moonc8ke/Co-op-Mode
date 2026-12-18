@@ -21,7 +21,7 @@ export function CalendarSection({
   plans,
   me,
   memories,
-  onOpenScrapbook,
+  onOpenPhoto,
   refresh,
 }: {
   events: CalEvent[];
@@ -30,7 +30,7 @@ export function CalendarSection({
   plans: EventPlan[] | null;
   me: Person | null;
   memories: Memory[];
-  onOpenScrapbook: () => void;
+  onOpenPhoto: (memory: Memory) => void;
   refresh: () => void;
 }) {
   const today = todayStr();
@@ -93,7 +93,7 @@ export function CalendarSection({
       ) : (
         <ul className="mt-3 space-y-2">
           {upcoming.map((e) => (
-            <EventCard key={e.id} event={e} plans={plans} me={me} memories={memories} onOpenScrapbook={onOpenScrapbook} refresh={refresh} />
+            <EventCard key={e.id} event={e} plans={plans} me={me} memories={memories} onOpenPhoto={onOpenPhoto} refresh={refresh} />
           ))}
         </ul>
       )}
@@ -116,7 +116,7 @@ export function CalendarSection({
           </summary>
           <ul className="mt-2 space-y-2">
             {[...done].reverse().map((e) => (
-              <EventCard key={e.id} event={e} plans={plans} me={me} memories={memories} onOpenScrapbook={onOpenScrapbook} refresh={refresh} />
+              <EventCard key={e.id} event={e} plans={plans} me={me} memories={memories} onOpenPhoto={onOpenPhoto} refresh={refresh} />
             ))}
           </ul>
         </details>
@@ -129,7 +129,7 @@ export function CalendarSection({
           </summary>
           <ul className="mt-2 space-y-2">
             {[...past].reverse().map((e) => (
-              <EventCard key={e.id} event={e} past refresh={refresh} />
+              <EventCard key={e.id} event={e} past plans={plans} me={me} memories={memories} onOpenPhoto={onOpenPhoto} refresh={refresh} />
             ))}
           </ul>
         </details>
@@ -157,7 +157,7 @@ export function EventCard({
   plans,
   me,
   memories,
-  onOpenScrapbook,
+  onOpenPhoto,
   refresh,
 }: {
   event: CalEvent;
@@ -169,7 +169,7 @@ export function EventCard({
   me?: Person | null;
   /** Scrapbook photos, for the linked-photos strip in the detail. */
   memories?: Memory[];
-  onOpenScrapbook?: () => void;
+  onOpenPhoto?: (memory: Memory) => void;
   refresh: () => void;
 }) {
   const supabase = createClient();
@@ -589,7 +589,7 @@ export function EventCard({
             <LinkedPhotos
               event={event}
               memories={memories}
-              onOpenScrapbook={onOpenScrapbook}
+              onOpenPhoto={onOpenPhoto}
             />
           )}
 
@@ -1004,17 +1004,17 @@ function TripPlans({
 }
 
 /** Scrapbook photos linked to this event (migration 0023), as a
- * thumbnail strip in the event detail. Tapping one opens the
- * scrapbook. Hidden entirely when nothing is linked, so events
+ * thumbnail strip in the event detail. Tapping one opens that
+ * exact photo in the scrapbook viewer. Hidden entirely when nothing is linked, so events
  * without photos look exactly as before. */
 function LinkedPhotos({
   event,
   memories,
-  onOpenScrapbook,
+  onOpenPhoto,
 }: {
   event: CalEvent;
   memories: Memory[];
-  onOpenScrapbook?: () => void;
+  onOpenPhoto?: (memory: Memory) => void;
 }) {
   const linked = memories.filter((m) => m.event_id === event.id);
   if (linked.length === 0) return null;
@@ -1028,7 +1028,7 @@ function LinkedPhotos({
           <button
             key={m.id}
             type="button"
-            onClick={onOpenScrapbook}
+            onClick={() => onOpenPhoto?.(m)}
             aria-label={`Open scrapbook photo: ${m.caption || fmtFull(m.memory_date)}`}
             className="overflow-hidden rounded-lg bg-white p-1 shadow-sm"
           >
@@ -1048,7 +1048,7 @@ function LinkedPhotos({
         ))}
       </div>
       <p className="mt-1.5 text-xs text-[var(--dim)]">
-        Tap a photo to open the scrapbook.
+        Tap a photo to see it in the scrapbook.
       </p>
     </div>
   );
