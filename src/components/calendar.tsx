@@ -465,10 +465,10 @@ export function EventCard({
                 className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
               />
               <input
-                aria-label="Plan notes (optional)"
+                aria-label="About this event (optional)"
                 value={editNotes}
                 onChange={(e) => setEditNotes(e.target.value)}
-                placeholder="Notes (optional) — tickets, what to bring, who's driving"
+                placeholder="About this event (optional) — tickets, what to bring, who's driving"
                 className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
               />
               <label className="flex cursor-pointer items-center gap-2 text-sm">
@@ -557,33 +557,33 @@ export function EventCard({
               </dd>
             </div>
 
-            <div className="rounded-xl bg-[var(--bg)] p-3">
-              <dt className="text-xs font-semibold uppercase tracking-wide text-[var(--dim)]">
-                About this event
-              </dt>
-              <dd className="mt-0.5 whitespace-pre-wrap text-base leading-relaxed">
-                {event.notes ? (
-                  event.notes
-                ) : (
-                  <span className="text-[var(--dim)]">
-                    No extra details were added for this one. You can add
-                    notes like tickets, what to bring, or who&apos;s driving
-                    from the Add page.
-                  </span>
-                )}
-              </dd>
-            </div>
+            {/* About only shows when something was written; an empty
+                one is just clutter. It can be added any time from the
+                Edit button (the edit form has the field). */}
+            {event.notes.trim() && (
+              <div className="rounded-xl bg-[var(--bg)] p-3">
+                <dt className="text-xs font-semibold uppercase tracking-wide text-[var(--dim)]">
+                  About this event
+                </dt>
+                <dd className="mt-0.5 whitespace-pre-wrap text-base leading-relaxed">
+                  {event.notes}
+                </dd>
+              </div>
+            )}
           </dl>
           )}
 
-          {!editing && (
-            <TripPlans
-              event={event}
-              plans={plans === undefined ? [] : plans}
-              me={me ?? null}
-              refresh={refresh}
-            />
-          )}
+          {/* Trip plans shows in edit mode too, so a past event whose
+              empty section is hidden can still get plans added later
+              via the Edit button. */}
+          <TripPlans
+            event={event}
+            plans={plans === undefined ? [] : plans}
+            me={me ?? null}
+            pastOrDone={isDone || event.event_date < todayStr()}
+            forceShow={editing}
+            refresh={refresh}
+          />
 
           {!editing && memories && (
             <LinkedPhotos
@@ -764,10 +764,10 @@ export function AddEventForm({
         />
       </div>
       <input
-        aria-label="Plan notes (optional)"
+        aria-label="About this event (optional)"
         value={notes}
         onChange={(e) => setNotes(e.target.value)}
-        placeholder="Notes (optional) — tickets, what to bring, who's driving"
+        placeholder="About this event (optional) — tickets, what to bring, who's driving"
         className="mt-2 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm"
       />
       <label className="mt-2 flex cursor-pointer items-center gap-2 text-sm">
@@ -794,11 +794,20 @@ function TripPlans({
   event,
   plans,
   me,
+  pastOrDone,
+  forceShow,
   refresh,
 }: {
   event: CalEvent;
   plans: EventPlan[] | null;
   me: Person | null;
+  /** Past or done events hide the section when it is empty — it is
+   * clutter on a memory. Upcoming events keep it (with the add
+   * input) so the feature stays discoverable before a trip. */
+  pastOrDone: boolean;
+  /** Edit mode forces the section open, so plans can be added to a
+   * past event later via the Edit button. */
+  forceShow: boolean;
   refresh: () => void;
 }) {
   const supabase = createClient();
@@ -811,6 +820,11 @@ function TripPlans({
   const mine = (plans ?? []).filter((pl) => pl.event_id === event.id);
   const open = mine.filter((pl) => pl.is_done !== true);
   const done = mine.filter((pl) => pl.is_done === true);
+
+  // Nothing added and the event is behind them: hide the whole
+  // section. Plans with content (done ones included) always show
+  // as the trip record, and edit mode always shows it.
+  if (mine.length === 0 && pastOrDone && !forceShow) return null;
 
   async function add(e: FormEvent) {
     e.preventDefault();
