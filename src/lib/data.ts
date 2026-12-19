@@ -1737,6 +1737,13 @@ export async function setMemoryEvent(
   if (!data || data.length === 0) {
     throw new Error("That link didn't save. Please try again.");
   }
+  // Verify the value that came back is the link we asked for, not
+  // just that some row updated.
+  const saved = (data[0] as { event_id: unknown }).event_id;
+  const savedId = saved == null ? null : Number(saved);
+  if (savedId !== eventId) {
+    throw new Error("That link didn't save. Please try again.");
+  }
 }
 
 /** Edits a trip plan's title/note in place (tap-to-edit). Done

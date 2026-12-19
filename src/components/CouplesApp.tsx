@@ -191,6 +191,13 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [view, setView] = useState<View>("home");
+  // Pull-to-refresh reloads the page; without this the app always
+  // landed back on home, even mid-scrapbook. The current view (and
+  // scroll spot) is kept in sessionStorage, so a refresh returns
+  // to the same page, while a fresh visit still starts at home.
+  const VIEW_KEY = "couples-app-view";
+  const SCROLL_KEY = "couples-app-view-scroll";
+  const restoredViewRef = useRef(false);
   const [inviteOpen, setInviteOpen] = useState(false);
 
   // Back navigation: the system back gesture and a swipe from the left
@@ -211,6 +218,54 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
   // A linked photo tapped inside an event: land in the scrapbook
   // with that exact photo's viewer open. Consumed by the scrapbook
   // on mount, like the auto-open-add request below.
+  // Restore the pre-refresh view once, on mount. Admin is not
+  // restored (it is gated on role, which loads later). The back
+  // layer gets a history entry so system back returns home
+  // instead of leaving the app.
+  useEffect(() => {
+    if (restoredViewRef.current) return;
+    restoredViewRef.current = true;
+    try {
+      const saved = window.sessionStorage.getItem(VIEW_KEY);
+      if (saved === "scrapbook" || saved === "add") {
+        setView(saved);
+        if (saved === "scrapbook") scrapbookNav.open();
+        else addNav.open();
+      }
+    } catch {
+      // sessionStorage unavailable; start at home as before.
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // Remember view + scroll for the next refresh.
+  useEffect(() => {
+    try {
+      if (view === "admin") window.sessionStorage.removeItem(VIEW_KEY);
+      else window.sessionStorage.setItem(VIEW_KEY, view);
+    } catch {
+      // ignore
+    }
+  }, [view]);
+  useEffect(() => {
+    let ticking = false;
+    const onScroll = () => {
+      if (ticking) return;
+      ticking = true;
+      window.requestAnimationFrame(() => {
+        ticking = false;
+        try {
+          window.sessionStorage.setItem(
+            SCROLL_KEY,
+            JSON.stringify({ view, y: window.scrollY }),
+          );
+        } catch {
+          // ignore
+        }
+      });
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [view]);
   const [focusMemoryId, setFocusMemoryId] = useState<number | null>(null);
   function openLinkedPhoto(memory: Memory) {
     setFocusMemoryId(memory.id);
@@ -394,57 +449,66 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
   // compact chooser instead.
   const identityPromptedRef = useRef(false);
 
+  // Monotonic load sequence: only the newest load may write state.
+  // Without this, two overlapping refreshes (e.g. unlink a photo,
+  // then immediately relink it) could finish out of order and the
+  // older result would overwrite the newer one, making a saved
+  // photo link vanish from the event side until the next reload.
+  const loadSeqRef = useRef(0);
   const load = useCallback(async () => {
-    try {
-      const [
-        itemsData,
-        eventsData,
-        proposalsData,
-        cravingsData,
-        tellYouLaterData,
-        memoriesData,
-        seenMemoryIdsData,
-        groceryData,
-        cookedData,
-        ratingsData,
-        placeRatingsData,
-        eventPlansData,
-      ] = await Promise.all([
-        listItems(supabase),
-        listEvents(supabase),
-        listDinnerProposals(supabase),
-        listCravings(supabase),
-        listTellYouLater(supabase),
-        listMemories(supabase),
-        // Never throws (it returns null when the seen table is not
-        // there yet), so it cannot fail the whole Promise.all load.
-        listSeenMemoryIds(supabase),
-        listGroceryItems(supabase),
-        listCookedDishes(supabase),
-        listDishRatings(supabase),
-        listPlaceRatings(supabase),
-        // Never throws (null when migration 0023 has not run), so
-        // it cannot fail the whole Promise.all load.
-        listEventPlans(supabase),
-      ]);
-      setItems(itemsData);
-      setEvents(eventsData);
-      setProposals(proposalsData);
-      setCravings(cravingsData);
-      setTellYouLater(tellYouLaterData);
-      setMemories(memoriesData);
-      setSeenMemoryIds(seenMemoryIdsData);
-      setGroceryItems(groceryData);
-      setCookedDishes(cookedData);
-      setDishRatings(ratingsData);
-      setPlaceRatings(placeRatingsData);
-      setEventPlans(eventPlansData);
-      setLoadError("");
-    } catch {
+    const seq = ++loadSeqRef.current;
+    const results = await Promise.allSettled([
+      listItems(supabase),
+      listEvents(supabase),
+      listDinnerProposals(supabase),
+      listCravings(supabase),
+      listTellYouLater(supabase),
+      listMemories(supabase),
+      // Never throws (null when the seen table is not there yet).
+      listSeenMemoryIds(supabase),
+      listGroceryItems(supabase),
+      listCookedDishes(supabase),
+      listDishRatings(supabase),
+      listPlaceRatings(supabase),
+      // Never throws (null when migration 0023 has not run).
+      listEventPlans(supabase),
+    ]);
+    // A newer load started while this one was in flight; its
+    // result wins, this one is stale and must not write state.
+    if (seq !== loadSeqRef.current) return;
+    const setters = [
+      setItems,
+      setEvents,
+      setProposals,
+      setCravings,
+      setTellYouLater,
+      setMemories,
+      setSeenMemoryIds,
+      setGroceryItems,
+      setCookedDishes,
+      setDishRatings,
+      setPlaceRatings,
+      setEventPlans,
+    ] as const;
+    let failures = 0;
+    results.forEach((r, i) => {
+      if (r.status === "fulfilled") {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (setters[i] as (v: any) => void)(r.value);
+      } else {
+        failures += 1;
+      }
+    });
+    // Partial failure on a refresh keeps the previous data for the
+    // failed lists instead of freezing every list (the old
+    // Promise.all behavior) or blanking the page. Only a load
+    // where everything failed is a hard error.
+    if (failures === results.length) {
       setLoadError("Something didn't load. Please try again.");
-    } finally {
-      setLoading(false);
+    } else {
+      setLoadError("");
     }
+    setLoading(false);
     // Identity is fetched separately, so a profiles-table problem never
     // blocks the lists above.
     try {
@@ -733,10 +797,32 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
     }
   }
 
-  // Start each view at the top so switching feels like turning a page.
+  // Start each view at the top so switching feels like turning a
+  // page. After a pull-to-refresh restore, put the scroll spot
+  // back once data has loaded instead.
+  const scrollRestoredRef = useRef(false);
   useEffect(() => {
+    if (!scrollRestoredRef.current) return;
     window.scrollTo({ top: 0 });
   }, [view]);
+  useEffect(() => {
+    if (loading || scrollRestoredRef.current) return;
+    scrollRestoredRef.current = true;
+    try {
+      const raw = window.sessionStorage.getItem(SCROLL_KEY);
+      if (raw) {
+        const saved = JSON.parse(raw) as { view?: string; y?: number };
+        if (saved.view === view && typeof saved.y === "number" && saved.y > 0) {
+          window.scrollTo({ top: saved.y });
+          return;
+        }
+      }
+    } catch {
+      // ignore
+    }
+    window.scrollTo({ top: 0 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading]);
 
   const season = seasonFor(new Date());
   // Home-page sections can be tucked away with the little arrow in
@@ -2166,6 +2252,13 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
               onAutoOpenAddConsumed={() => setScrapbookAddRequest(false)}
               focusMemoryId={focusMemoryId}
               onFocusConsumed={() => setFocusMemoryId(null)}
+              onMemoryLinkChanged={(memoryId, eventId) =>
+                setMemories((rows) =>
+                  rows.map((m) =>
+                    m.id === memoryId ? { ...m, event_id: eventId } : m,
+                  ),
+                )
+              }
             />
             <p className="mt-10 text-center">
               <button

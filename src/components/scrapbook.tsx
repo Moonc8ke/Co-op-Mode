@@ -82,6 +82,10 @@ export function ScrapbookSection({
   // viewer on landing. Consumed on mount, like autoOpenAdd.
   focusMemoryId = null,
   onFocusConsumed,
+  // Immediate local state update when a photo link changes, so
+  // the event side (pill + thumbnail strip) reflects it at once
+  // instead of waiting on the full reload.
+  onMemoryLinkChanged,
 }: {
   memories: Memory[];
   /** Calendar events a photo can be linked to (migration 0023).
@@ -93,6 +97,7 @@ export function ScrapbookSection({
   onAutoOpenAddConsumed?: () => void;
   focusMemoryId?: number | null;
   onFocusConsumed?: () => void;
+  onMemoryLinkChanged?: (memoryId: number, eventId: number | null) => void;
 }) {
   const supabase = createClient();
   const [selected, setSelected] = useState<Memory | null>(null);
@@ -547,6 +552,7 @@ export function ScrapbookSection({
                 events={events}
                 onChanged={(eventId) => {
                   setSelected({ ...selected, event_id: eventId });
+                  onMemoryLinkChanged?.(selected.id, eventId);
                   refresh();
                 }}
               />

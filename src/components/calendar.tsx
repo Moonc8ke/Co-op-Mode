@@ -181,6 +181,10 @@ export function EventCard({
   // is_done is missing on rows read before migration 0008 ran; treat
   // those as not done.
   const isDone = event.is_done === true;
+  // Same matching the scrapbook label uses: String() on both ids.
+  const linkedPhotoCount = (memories ?? []).filter(
+    (m) => m.event_id != null && String(m.event_id) === String(event.id),
+  ).length;
   const rel = relDay(event.event_date);
   // Opt-in countdown (migration 0013): only when the event asked for
   // one, and never for past or done events. show_countdown is missing
@@ -353,9 +357,9 @@ export function EventCard({
                 {event.notes}
               </span>
             )}
-            {memories && memories.some((m) => m.event_id != null && String(m.event_id) === String(event.id)) && (
+            {linkedPhotoCount > 0 && (
               <span className="mt-1 inline-block rounded-full bg-[var(--berry-soft,#f6e3e8)] px-2.5 py-0.5 text-xs font-semibold text-[var(--berry,#a34a63)]">
-                📸 {memories.filter((m) => m.event_id != null && String(m.event_id) === String(event.id)).length} linked {memories.filter((m) => m.event_id != null && String(m.event_id) === String(event.id)).length === 1 ? "photo" : "photos"}
+                📸 {linkedPhotoCount} linked {linkedPhotoCount === 1 ? "photo" : "photos"}
               </span>
             )}
             <span className="mt-1 block text-xs font-semibold text-[var(--teal)]">
