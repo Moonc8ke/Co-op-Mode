@@ -78,10 +78,6 @@ export function ScrapbookSection({
   // so opening the scrapbook normally never auto-opens it.
   autoOpenAdd = false,
   onAutoOpenAddConsumed,
-  // A linked photo tapped inside an event: open that exact photo's
-  // viewer on landing. Consumed on mount, like autoOpenAdd.
-  focusMemoryId = null,
-  onFocusConsumed,
   // Immediate local state update when a photo link changes, so
   // the event side (pill + thumbnail strip) reflects it at once
   // instead of waiting on the full reload.
@@ -95,13 +91,10 @@ export function ScrapbookSection({
   refresh: () => void;
   autoOpenAdd?: boolean;
   onAutoOpenAddConsumed?: () => void;
-  focusMemoryId?: number | null;
-  onFocusConsumed?: () => void;
   onMemoryLinkChanged?: (memoryId: number, eventId: number | null) => void;
 }) {
   const supabase = createClient();
   const [selected, setSelected] = useState<Memory | null>(null);
-  const [deleting, setDeleting] = useState(false);
   // The add-a-memory pop-out (see MemoryAddForm below), a back step
   // like the enlarged viewer.
   const [showAdd, setShowAdd] = useState(false);
@@ -291,10 +284,6 @@ export function ScrapbookSection({
     setSelected(null),
   );
 
-  // The enlarged memory is its own overlay (not a DetailDialog), so it
-  // takes the same background scroll lock while open.
-  useBodyScrollLock(selected !== null);
-
   const addNav = useBackLayer("add-memory", showAdd, () => setShowAdd(false));
 
   // Land with the add pop-out open when the home scrapbook tile asked
@@ -308,43 +297,6 @@ export function ScrapbookSection({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  // Land on the exact photo a linked thumbnail in an event pointed
-  // at, viewer open. Runs once per scrapbook visit; the request is
-  // consumed either way so a later plain visit opens normally.
-  useEffect(() => {
-    if (focusMemoryId != null) {
-      const target = memories.find((m) => String(m.id) === String(focusMemoryId));
-      if (target) {
-        setSelected(target);
-        viewerNav.open();
-      }
-      onFocusConsumed?.();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  async function removeSelected() {
-    if (!selected) return;
-    setDeleting(true);
-    try {
-      await deleteMemory(supabase, selected.id);
-      viewerNav.closeViaUi();
-      refresh();
-    } finally {
-      setDeleting(false);
-    }
-  }
-
-  // Let the enlarged memory be dismissed with the keyboard, not just a tap.
-  useEffect(() => {
-    if (!selected) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") viewerNav.closeViaUi();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [selected, viewerNav]);
 
   // Same keyboard dismissal for the add pop-out.
   useEffect(() => {
@@ -507,78 +459,143 @@ export function ScrapbookSection({
       )}
 
       {selected && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Memory, enlarged"
-          className="fixed inset-0 z-50 flex items-center justify-center overscroll-contain bg-black/70 p-4"
-          onClick={() => viewerNav.closeViaUi()}
-        >
-          <div
-            className="tape pop-in relative max-h-full w-full max-w-md overflow-auto overscroll-contain bg-white p-3 pb-4 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {selected.image_url ? (
-              <img
-                src={selected.image_url}
-                alt={
-                  selected.caption ||
-                  `Memory from ${fmtFull(selected.memory_date)}`
-                }
-                className="w-full object-contain"
-              />
-            ) : (
-              <div className="flex aspect-square w-full flex-col items-center justify-center bg-stone-100 p-3 text-center">
-                <span aria-hidden className="text-4xl">
-                  🖼️
-                </span>
-                <span className="mt-2 text-sm text-stone-500">
-                  This memory came from a backup without its photo.
-                </span>
-              </div>
-            )}
-            <p className="font-display mt-3 px-1 text-lg italic leading-snug text-stone-800">
-              {selected.caption || "Untitled memory"}
-            </p>
-            <p className="px-1 text-sm text-stone-500">
-              {fmtFull(selected.memory_date)}
-              {selected.event_id != null &&
-                eventNameById.has(String(selected.event_id)) &&
-                ` · 🗓️ ${eventNameById.get(String(selected.event_id))}`}
-            </p>
-            {events.length > 0 && (
-              <MemoryEventLink
-                memory={selected}
-                events={events}
-                onChanged={(eventId) => {
-                  setSelected({ ...selected, event_id: eventId });
-                  onMemoryLinkChanged?.(selected.id, eventId);
-                  refresh();
-                }}
-              />
-            )}
-            <div className="mt-3 flex gap-2 px-1">
-              <button
-                type="button"
-                onClick={() => viewerNav.closeViaUi()}
-                className="rounded-full border border-stone-300 px-4 py-2 text-sm font-medium text-stone-700"
-              >
-                Close
-              </button>
-              <button
-                type="button"
-                aria-label="Delete this memory"
-                onClick={() => void removeSelected()}
-                disabled={deleting}
-                className="rounded-full bg-[#be6a7a] px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
-              >
-                {deleting ? "Removing…" : "Remove from scrapbook"}
-              </button>
-            </div>
-          </div>
-        </div>
+        <MemoryViewer
+          key={selected.id}
+          memory={selected}
+          events={events}
+          refresh={refresh}
+          onClose={() => viewerNav.closeViaUi()}
+          onMemoryLinkChanged={onMemoryLinkChanged}
+        />
       )}
     </section>
+  );
+}
+
+/** The enlarged-photo viewer, shared by the scrapbook grid and the
+ * linked-photo strip inside an event detail. It is an overlay above
+ * whatever opened it — closing returns to that place (the scrapbook,
+ * or the event detail) instead of navigating anywhere. The caller
+ * owns the back layer and passes its close as onClose, so the close
+ * button, backdrop, Escape, system back, and edge swipe all unwind
+ * the same one step. */
+export function MemoryViewer({
+  memory,
+  events = [],
+  refresh,
+  onClose,
+  onMemoryLinkChanged,
+}: {
+  memory: Memory;
+  events?: CalEvent[];
+  refresh: () => void;
+  onClose: () => void;
+  onMemoryLinkChanged?: (memoryId: number, eventId: number | null) => void;
+}) {
+  const supabase = createClient();
+  // Local copy so the linked-plan label updates the moment the link
+  // changes, before the reload lands. Keyed by memory id at the call
+  // site, so a different photo starts fresh.
+  const [current, setCurrent] = useState(memory);
+  const [deleting, setDeleting] = useState(false);
+
+  // Its own overlay (not a DetailDialog), so it takes the same
+  // background scroll lock while open.
+  useBodyScrollLock(true);
+
+  // Dismiss with the keyboard, not just a tap.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const eventNameById = useMemo(
+    () => new Map(events.map((e) => [String(e.id), e.title])),
+    [events],
+  );
+
+  async function remove() {
+    setDeleting(true);
+    try {
+      await deleteMemory(supabase, current.id);
+      onClose();
+      refresh();
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Memory, enlarged"
+      className="fixed inset-0 z-[60] flex items-center justify-center overscroll-contain bg-black/70 p-4"
+      onClick={onClose}
+    >
+      <div
+        className="tape pop-in relative max-h-full w-full max-w-md overflow-auto overscroll-contain bg-white p-3 pb-4 shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {current.image_url ? (
+          <img
+            src={current.image_url}
+            alt={current.caption || `Memory from ${fmtFull(current.memory_date)}`}
+            className="w-full object-contain"
+          />
+        ) : (
+          <div className="flex aspect-square w-full flex-col items-center justify-center bg-stone-100 p-3 text-center">
+            <span aria-hidden className="text-4xl">
+              🖼️
+            </span>
+            <span className="mt-2 text-sm text-stone-500">
+              This memory came from a backup without its photo.
+            </span>
+          </div>
+        )}
+        <p className="font-display mt-3 px-1 text-lg italic leading-snug text-stone-800">
+          {current.caption || "Untitled memory"}
+        </p>
+        <p className="px-1 text-sm text-stone-500">
+          {fmtFull(current.memory_date)}
+          {current.event_id != null &&
+            eventNameById.has(String(current.event_id)) &&
+            ` · 🗓️ ${eventNameById.get(String(current.event_id))}`}
+        </p>
+        {events.length > 0 && (
+          <MemoryEventLink
+            memory={current}
+            events={events}
+            onChanged={(eventId) => {
+              setCurrent({ ...current, event_id: eventId });
+              onMemoryLinkChanged?.(current.id, eventId);
+              refresh();
+            }}
+          />
+        )}
+        <div className="mt-3 flex gap-2 px-1">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-full border border-stone-300 px-4 py-2 text-sm font-medium text-stone-700"
+          >
+            Close
+          </button>
+          <button
+            type="button"
+            aria-label="Delete this memory"
+            onClick={() => void remove()}
+            disabled={deleting}
+            className="rounded-full bg-[#be6a7a] px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
+          >
+            {deleting ? "Removing…" : "Remove from scrapbook"}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 

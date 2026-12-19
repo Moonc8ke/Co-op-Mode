@@ -1099,7 +1099,7 @@ function LinkedPhotos({
         ))}
       </div>
       <p className="mt-1.5 text-xs text-[var(--dim)]">
-        Tap a photo to see it in the scrapbook.
+        Tap a photo to see it big.
       </p>
     </div>
   );

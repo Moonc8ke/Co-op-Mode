@@ -90,7 +90,7 @@ import {
   isWelcomeTourDone,
 } from "./welcome-tour";
 import { PushBanner } from "./push-banner";
-import { ScrapbookSection } from "./scrapbook";
+import { MemoryViewer, ScrapbookSection } from "./scrapbook";
 import { SpaceInviteCard, SpaceSetupModal } from "./space-setup";
 import SproutLoader from "./sprout-loader";
 import WinterCheer from "./winter-cheer";
@@ -215,9 +215,6 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
     view === "scrapbook",
     () => setView("home"),
   );
-  // A linked photo tapped inside an event: land in the scrapbook
-  // with that exact photo's viewer open. Consumed by the scrapbook
-  // on mount, like the auto-open-add request below.
   // Restore the pre-refresh view once, on mount. Admin is not
   // restored (it is gated on role, which loads later). The back
   // layer gets a history entry so system back returns home
@@ -266,11 +263,27 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   }, [view]);
-  const [focusMemoryId, setFocusMemoryId] = useState<number | null>(null);
+  // A linked photo tapped inside an event detail opens the enlarged
+  // viewer as an overlay above that detail — no view switch — so
+  // closing it (button, backdrop, Escape, system back, edge swipe)
+  // lands back on the event, not the scrapbook page. Its own back
+  // layer, stacked above the event detail's.
+  const [linkedPhoto, setLinkedPhoto] = useState<Memory | null>(null);
+  const linkedPhotoNav = useBackLayer(
+    "linked-photo-view",
+    linkedPhoto !== null,
+    () => setLinkedPhoto(null),
+  );
   function openLinkedPhoto(memory: Memory) {
-    setFocusMemoryId(memory.id);
-    setView("scrapbook");
-    scrapbookNav.open();
+    setLinkedPhoto(memory);
+    linkedPhotoNav.open();
+  }
+  // Immediate local update when a photo link changes in the viewer,
+  // so the event's pill/strip reflect it at once (see scrapbook).
+  function handleMemoryLinkChanged(memoryId: number, eventId: number | null) {
+    setMemories((rows) =>
+      rows.map((m) => (m.id === memoryId ? { ...m, event_id: eventId } : m)),
+    );
   }
   // The invite pop-out is a back layer too, so the system back
   // gesture and an edge swipe close it like the other pop-outs.
@@ -2250,15 +2263,7 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
               refresh={load}
               autoOpenAdd={scrapbookAddRequest}
               onAutoOpenAddConsumed={() => setScrapbookAddRequest(false)}
-              focusMemoryId={focusMemoryId}
-              onFocusConsumed={() => setFocusMemoryId(null)}
-              onMemoryLinkChanged={(memoryId, eventId) =>
-                setMemories((rows) =>
-                  rows.map((m) =>
-                    m.id === memoryId ? { ...m, event_id: eventId } : m,
-                  ),
-                )
-              }
+              onMemoryLinkChanged={handleMemoryLinkChanged}
             />
             <p className="mt-10 text-center">
               <button
@@ -2518,6 +2523,19 @@ export default function CouplesApp({ userEmail }: { userEmail: string }) {
           </DetailDialog>
         )}
       </main>
+
+      {/* Enlarged linked photo, over the event detail it was opened
+        from. Closing returns to that detail. */}
+      {linkedPhoto && (
+        <MemoryViewer
+          key={linkedPhoto.id}
+          memory={linkedPhoto}
+          events={events}
+          refresh={load}
+          onClose={() => linkedPhotoNav.closeViaUi()}
+          onMemoryLinkChanged={handleMemoryLinkChanged}
+        />
+      )}
     </div>
   );
 }
