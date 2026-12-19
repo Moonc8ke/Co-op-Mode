@@ -438,7 +438,10 @@ export async function listEvents(supabase: SupabaseClient): Promise<CalEvent[]> 
     .order("event_date", { ascending: true })
     .order("event_time", { ascending: true });
   if (error) throw error;
-  return data as CalEvent[];
+  // Normalize bigint ids to numbers: PostgREST can return bigint as
+  // string, and strict-equality matching against memories.event_id
+  // would then silently never match.
+  return (data as CalEvent[]).map((e) => ({ ...e, id: Number(e.id) }));
 }
 
 export async function listDinnerProposals(
@@ -491,11 +494,11 @@ function memoryFromRow(
   signedUrl: string | null,
 ): Memory {
   return {
-    id: row.id as number,
+    id: Number(row.id),
     caption: (row.caption as string) ?? "",
     memory_date: row.memory_date as string,
     space_id: (row.space_id as string | null) ?? null,
-    event_id: (row.event_id as number | null) ?? null,
+    event_id: row.event_id == null ? null : Number(row.event_id),
     image_url: signedUrl,
     mime_type: (row.mime_type as string | null) ?? null,
     created_at: row.created_at as string,
@@ -1658,7 +1661,11 @@ export async function listEventPlans(
       .order("event_id", { ascending: true })
       .order("id", { ascending: true });
     if (error) return null;
-    return (data ?? []) as EventPlan[];
+    return ((data ?? []) as EventPlan[]).map((pl) => ({
+      ...pl,
+      id: Number(pl.id),
+      event_id: Number(pl.event_id),
+    }));
   } catch {
     return null;
   }
@@ -1719,11 +1726,35 @@ export async function setMemoryEvent(
   memoryId: number,
   eventId: number | null,
 ): Promise<void> {
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("memories")
     .update({ event_id: eventId })
-    .eq("id", memoryId);
+    .eq("id", memoryId)
+    .select("id, event_id");
   if (error) throw error;
+  // An update filtered out by RLS succeeds with zero rows; treat
+  // that as failure instead of silently pretending the link saved.
+  if (!data || data.length === 0) {
+    throw new Error("That link didn't save. Please try again.");
+  }
+}
+
+/** Edits a trip plan's title/note in place (tap-to-edit). Done
+ * state is untouched. Verified like setMemoryEvent. */
+export async function updateEventPlan(
+  supabase: SupabaseClient,
+  id: number,
+  args: { title: string; note?: string },
+): Promise<void> {
+  const { data, error } = await supabase
+    .from("event_plans")
+    .update({ title: args.title.trim(), note: (args.note ?? "").trim() })
+    .eq("id", id)
+    .select("id");
+  if (error) throw error;
+  if (!data || data.length === 0) {
+    throw new Error("That edit didn't save. Please try again.");
+  }
 }
 
 /* ---------------- Feedback (migration 0017) ---------------- */

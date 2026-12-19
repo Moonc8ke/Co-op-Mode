@@ -9,6 +9,7 @@ import {
   deleteEventPlan,
   setEventDone,
   setEventPlanDone,
+  updateEventPlan,
   updateEvent,
 } from "@/lib/data";
 import { countdownLabel, fmtDay, fmtFull, relDay, todayStr } from "@/lib/seasons";
@@ -325,7 +326,7 @@ export function EventCard({
               {Number(event.event_date.slice(8, 10))}
             </span>
           </span>
-          <span className="min-w-0 flex-1">
+            <span className="min-w-0 flex-1">
             <span
               className={`block font-medium ${isDone ? "text-[var(--dim)] line-through decoration-2" : ""}`}
             >
@@ -350,6 +351,11 @@ export function EventCard({
             {event.notes && (
               <span className="mt-0.5 line-clamp-2 block text-sm text-[var(--dim)]">
                 {event.notes}
+              </span>
+            )}
+            {memories && memories.some((m) => m.event_id != null && String(m.event_id) === String(event.id)) && (
+              <span className="mt-1 inline-block rounded-full bg-[var(--berry-soft,#f6e3e8)] px-2.5 py-0.5 text-xs font-semibold text-[var(--berry,#a34a63)]">
+                📸 {memories.filter((m) => m.event_id != null && String(m.event_id) === String(event.id)).length} linked {memories.filter((m) => m.event_id != null && String(m.event_id) === String(event.id)).length === 1 ? "photo" : "photos"}
               </span>
             )}
             <span className="mt-1 block text-xs font-semibold text-[var(--teal)]">
@@ -573,6 +579,14 @@ export function EventCard({
           </dl>
           )}
 
+          {!editing && memories && (
+            <LinkedPhotos
+              event={event}
+              memories={memories}
+              onOpenPhoto={onOpenPhoto}
+            />
+          )}
+
           {/* Trip plans shows in edit mode too, so a past event whose
               empty section is hidden can still get plans added later
               via the Edit button. */}
@@ -584,14 +598,6 @@ export function EventCard({
             forceShow={editing}
             refresh={refresh}
           />
-
-          {!editing && memories && (
-            <LinkedPhotos
-              event={event}
-              memories={memories}
-              onOpenPhoto={onOpenPhoto}
-            />
-          )}
 
           {!editing && (
           <div className="mt-4 flex flex-wrap gap-2">
@@ -816,8 +822,11 @@ function TripPlans({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [confirmingId, setConfirmingId] = useState<number | null>(null);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editNote, setEditNote] = useState("");
 
-  const mine = (plans ?? []).filter((pl) => pl.event_id === event.id);
+  const mine = (plans ?? []).filter((pl) => String(pl.event_id) === String(event.id));
   const open = mine.filter((pl) => pl.is_done !== true);
   const done = mine.filter((pl) => pl.is_done === true);
 
@@ -875,6 +884,17 @@ function TripPlans({
     }
   }
 
+  async function saveEdit(plan: EventPlan) {
+    if (!editTitle.trim() || busy) return;
+    setBusy(true); setError("");
+    try {
+      await updateEventPlan(supabase, plan.id, { title: editTitle, note: editNote });
+      setEditingId(null);
+      refresh();
+    } catch { setError("That edit didn't save. Please try again."); }
+    finally { setBusy(false); }
+  }
+
   function planRow(plan: EventPlan) {
     const isDone = plan.is_done === true;
     const isLink = /^https?:\/\//i.test(plan.note.trim());
@@ -892,7 +912,17 @@ function TripPlans({
           className="mt-0.5 h-5 w-5 shrink-0"
           style={{ accentColor: "var(--teal)" }}
         />
-        <span className="min-w-0 flex-1">
+        {editingId === plan.id ? (
+          <span className="min-w-0 flex-1 space-y-2">
+            <input aria-label="Edit trip plan title" value={editTitle} onChange={(e)=>setEditTitle(e.target.value)} className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-base" autoFocus />
+            <input aria-label="Edit trip plan note or link (optional)" value={editNote} onChange={(e)=>setEditNote(e.target.value)} placeholder="Note or link (optional)" className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm" />
+            <span className="flex gap-2">
+              <button type="button" disabled={!editTitle.trim()||busy} onClick={()=>void saveEdit(plan)} className="rounded-full bg-[var(--teal)] px-4 py-1.5 text-sm font-semibold text-white disabled:opacity-40">{busy?"Saving…":"Save"}</button>
+              <button type="button" disabled={busy} onClick={()=>setEditingId(null)} className="rounded-full border border-[var(--border)] px-4 py-1.5 text-sm">Cancel</button>
+            </span>
+          </span>
+        ) : (
+        <button type="button" aria-label={`Edit trip plan “${plan.title}”`} onClick={()=>{setEditingId(plan.id);setEditTitle(plan.title);setEditNote(plan.note);setConfirmingId(null);}} className="min-w-0 flex-1 rounded-lg text-left">
           <span
             className={`block text-base ${isDone ? "text-[var(--dim)] line-through decoration-2" : ""}`}
           >
@@ -904,6 +934,7 @@ function TripPlans({
                 href={plan.note.trim()}
                 target="_blank"
                 rel="noreferrer"
+                onClick={(e) => e.stopPropagation()}
                 className="mt-0.5 block break-all text-sm font-medium text-[var(--teal)] underline"
               >
                 {plan.note.trim()}
@@ -920,7 +951,9 @@ function TripPlans({
                 ? `Added by ${plan.created_by}`
                 : ""}
           </span>
-        </span>
+          <span className="mt-0.5 block text-xs font-medium text-[var(--teal)]">Tap to edit ✏️</span>
+        </button>
+        )}
         {confirmingId === plan.id ? (
           <span className="flex shrink-0 gap-1">
             <button
@@ -1030,7 +1063,7 @@ function LinkedPhotos({
   memories: Memory[];
   onOpenPhoto?: (memory: Memory) => void;
 }) {
-  const linked = memories.filter((m) => m.event_id === event.id);
+  const linked = memories.filter((m) => m.event_id != null && String(m.event_id) === String(event.id));
   if (linked.length === 0) return null;
   return (
     <div className="mt-3 rounded-xl bg-[var(--bg)] p-3">

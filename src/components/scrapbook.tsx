@@ -309,7 +309,7 @@ export function ScrapbookSection({
   // consumed either way so a later plain visit opens normally.
   useEffect(() => {
     if (focusMemoryId != null) {
-      const target = memories.find((m) => m.id === focusMemoryId);
+      const target = memories.find((m) => String(m.id) === String(focusMemoryId));
       if (target) {
         setSelected(target);
         viewerNav.open();
@@ -355,7 +355,7 @@ export function ScrapbookSection({
   // Linked event name by id (migration 0023), for the label on a
   // photo and in the enlarged viewer.
   const eventNameById = useMemo(
-    () => new Map(events.map((e) => [e.id, e.title])),
+    () => new Map(events.map((e) => [String(e.id), e.title])),
     [events],
   );
   const monthGroups = useMemo(() => groupByMonth(memories), [memories]);
@@ -459,9 +459,9 @@ export function ScrapbookSection({
                     <p className="px-1 text-xs text-stone-500">
                       {fmtFull(m.memory_date)}
                     </p>
-                    {m.event_id != null && eventNameById.has(m.event_id) && (
+                    {m.event_id != null && eventNameById.has(String(m.event_id)) && (
                       <p className="px-1 text-xs font-medium text-stone-500">
-                        🗓️ {eventNameById.get(m.event_id)}
+                        🗓️ {eventNameById.get(String(m.event_id))}
                       </p>
                     )}
                   </button>
@@ -538,8 +538,8 @@ export function ScrapbookSection({
             <p className="px-1 text-sm text-stone-500">
               {fmtFull(selected.memory_date)}
               {selected.event_id != null &&
-                eventNameById.has(selected.event_id) &&
-                ` · 🗓️ ${eventNameById.get(selected.event_id)}`}
+                eventNameById.has(String(selected.event_id)) &&
+                ` · 🗓️ ${eventNameById.get(String(selected.event_id))}`}
             </p>
             {events.length > 0 && (
               <MemoryEventLink
